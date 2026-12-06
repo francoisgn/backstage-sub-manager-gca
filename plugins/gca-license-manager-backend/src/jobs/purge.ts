@@ -87,6 +87,7 @@ export function createPurgeJob(opts: {
         at,
         notices.expiryReminderDays,
         last.get(k.email)?.expiryReminder ?? null,
+        k.license.assignedAt,
       );
       if (reminder) {
         await notices.notifier.notify('expiryReminder', {

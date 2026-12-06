@@ -70,6 +70,8 @@ gcaLicenseManager:
     # usage source looks like mass inactivity); the run reports reclaimAborted. Expired licenses are still removed.
     reclaimMaxShare: 0.25
     idleWarningDays: 5
+    # Reminders before the planned end, each sent once; a window already open at assignment sends none (a 1-month
+    # license gets the 7-day reminder only).
     expiryReminderDays: [30, 7]
     escalationTimeoutDays: 15
     bufferMaxAttempts: 30

@@ -9,13 +9,16 @@ import { DAY_MS } from './domain';
 
 /**
  * The reminder whose window the license is in (the smallest threshold not yet passed), unless one was already sent
- * inside that window. A renewal moves the planned end, so the windows, and the reminders, start again.
+ * inside that window, or the window was already open when the license was assigned (`assignedAt`: a 1-month license
+ * gets no 30-day reminder, the licenseAssigned e-mail gives its end date). A renewal moves the planned end, so the
+ * windows, and the reminders, start again.
  */
 export function expiryReminderDue(
   expiresAt: Date,
   now: Date,
   reminderDays: readonly number[],
   lastSentAt: Date | null,
+  assignedAt: Date,
 ): { reminderDays: number; daysLeft: number } | null {
   const left = expiresAt.getTime() - now.getTime();
   if (left <= 0) return null;
@@ -24,6 +27,7 @@ export function expiryReminderDue(
     .sort((a, b) => a - b)[0];
   if (threshold === undefined) return null;
   const windowStart = expiresAt.getTime() - threshold * DAY_MS;
+  if (windowStart <= assignedAt.getTime()) return null;
   if (lastSentAt && lastSentAt.getTime() >= windowStart) return null;
   return { reminderDays: threshold, daysLeft: Math.ceil(left / DAY_MS) };
 }

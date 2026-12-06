@@ -297,19 +297,39 @@ describeWithDatabase('purge job (PostgreSQL 16 + simulator)', () => {
     it('sends each expiry reminder once, then the next one inside its own window', async () => {
       let clock = now;
       const s = await setup({ notices: true, clock: () => clock });
-      // Used today, ends in 29 days.
-      await s.grant('busy.user@example.com', 1, 30);
+      // Used today, ends in 59 days: no reminder yet; 30 days later it enters the 30-day window.
+      await s.grant('busy.user@example.com', 1, 60);
+      expect(await s.job(ctx)).not.toHaveProperty('reminders');
+      clock = new Date(now.getTime() + 30 * DAY);
       expect(await s.job(ctx)).toMatchObject({ reminders: 1 });
       expect(await s.job(ctx)).not.toHaveProperty('reminders');
-      clock = new Date(now.getTime() + 23 * DAY);
+      clock = new Date(now.getTime() + 53 * DAY);
       expect(await s.job(ctx)).toMatchObject({ reminders: 1 });
       const reminders = (await s.journal()).filter(
         n => n.event_type === 'expiryReminder',
       );
       expect(reminders).toHaveLength(2);
       expect(reminders[1].body_text).toContain(
-        'Your license ends on 2030-04-08.',
+        'Your license ends on 2030-05-08.',
       );
+    });
+
+    // Review LOT-002 finding 3: probe of the review, a new 1M license and one purge run.
+    it('sends no reminder to a license whose window was already open at assignment', async () => {
+      let clock = now;
+      const s = await setup({ notices: true, clock: () => clock });
+      // Used licenses granted an hour ago for 30 days (1M) and for 7 days.
+      await s.grant('busy.user@example.com', 1 / 24, 30);
+      await s.grant('busy.week@example.com', 1 / 24, 7);
+      expect(await s.job(ctx)).not.toHaveProperty('reminders');
+      // 24 days later the 1M license enters the 7-day window, opened after its assignment.
+      clock = new Date(now.getTime() + 24 * DAY);
+      expect(await s.job(ctx)).toMatchObject({ reminders: 1 });
+      expect(
+        (await s.journal())
+          .filter(n => n.event_type === 'expiryReminder')
+          .map(n => n.recipient),
+      ).toEqual(['busy.user@example.com']);
     });
 
     it('warns an idle holder once per idle period with the removal date, never an admin reservation', async () => {
