@@ -717,7 +717,7 @@ export class RequestService {
         actor: opts.approvedBy ?? email,
         at: now,
       });
-    } else if (res.outcome === 'QUEUED') {
+    } else if (res.outcome === 'QUEUED' && (opts.approvedBy || res.newly)) {
       await this.options.notifier.notify(
         opts.approvedBy ? 'requestApproved' : 'queued',
         {
@@ -728,7 +728,7 @@ export class RequestService {
         },
         res.requestId,
       );
-    } else if (res.outcome === 'BUFFERED') {
+    } else if (res.outcome === 'BUFFERED' && res.newly) {
       await this.options.notifier.notify(
         'buffered',
         { email, at: now, stage: res.bufferStage },

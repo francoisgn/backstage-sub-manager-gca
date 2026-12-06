@@ -170,6 +170,42 @@ describeWithDatabase(
       expect(await t.s.fulfilment.effectiveAvailableSeats(current.id)).toBe(1);
     });
 
+    // Review LOT-002 finding 1: the user hears once that the request is buffered, once that it is queued
+    // (oracle: internal/service/notify.go:176-191, fulfil.go:231,285 newlyBuffered / newlyQueued at 1cb8855).
+    it('sends the buffered e-mail once, however many retries keep the request buffered', async () => {
+      const t = await setup();
+      jest
+        .spyOn(t.s.procurement, 'assign')
+        .mockRejectedValue(
+          new ProcurementError('licensePool.assign', 'TIMEOUT'),
+        );
+      expect((await t.ask('jane.doe@example.com')).outcome).toBe('BUFFERED');
+      for (let i = 0; i < 3; i++)
+        expect(await t.buffer(ctx)).toMatchObject({ BUFFERED: 1 });
+      const topics = t.send.mock.calls.map((c: any[]) => c[0].topic);
+      expect(topics.filter(x => x === 'gca.buffered')).toHaveLength(1);
+    });
+
+    it('sends the queued e-mail once when a buffered request reaches the waiting list, and the buffered one once', async () => {
+      const t = await setup();
+      expect((await t.ask('first.user@example.com')).outcome).toBe('ASSIGNED');
+      expect((await t.ask('second.user@example.com')).outcome).toBe('QUEUED');
+      await t.free('first.user@example.com');
+      // The queue serves the second user, Google times out: newly buffered after having been queued.
+      const assign = jest
+        .spyOn(t.s.procurement, 'assign')
+        .mockRejectedValue(
+          new ProcurementError('licensePool.assign', 'TIMEOUT'),
+        );
+      expect(await t.queue(ctx)).toMatchObject({ buffered: 1 });
+      expect(await t.buffer(ctx)).toMatchObject({ BUFFERED: 1 });
+      assign.mockRestore();
+      const second = (c: any[]) => c[0].to[0] === 'second.user@example.com';
+      const topics = () =>
+        t.send.mock.calls.filter(second).map((c: any[]) => c[0].topic);
+      expect(topics()).toEqual(['gca.queued', 'gca.buffered']);
+    });
+
     it('keeps every entry in shadow mode', async () => {
       const t = await setup();
       jest

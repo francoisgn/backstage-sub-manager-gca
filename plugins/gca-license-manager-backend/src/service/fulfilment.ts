@@ -60,6 +60,11 @@ export interface FulfilResult {
   queuePosition?: number;
   queueTotal?: number;
   bufferStage?: BufferStage;
+  /**
+   * First time in the waiting list or the buffer: only then is the user told (review LOT-002 finding 1; oracle:
+   * internal/service/fulfil.go:42-43,231,285 at 1cb8855). A retry that stays where it was sends nothing.
+   */
+  newly?: boolean;
 }
 
 export interface FulfilmentOptions {
@@ -90,6 +95,8 @@ interface RequestRow {
   admin_reservation: boolean;
   reserved_at: Date | null;
   credentials_at: Date | null;
+  queued_at: Date | null;
+  buffered_at: Date | null;
   dir_snapshot_json: {
     site?: string;
     businessUnit?: string;
@@ -485,6 +492,7 @@ export class FulfilmentService {
       req.status === 'BUFFERED'
         ? Math.max(requested, PRIORITY_BUFFERED)
         : requested;
+    const newly = !req.queued_at;
     await this.knex.transaction(async trx => {
       await lockPool(trx);
       await trx.raw(
@@ -519,6 +527,7 @@ export class FulfilmentService {
       requestId: id,
       queuePosition: position,
       queueTotal: depth,
+      newly,
       message: `The license pool is exhausted. Your request is validated and you are #${position} in the waiting list.`,
     };
   }
@@ -531,6 +540,7 @@ export class FulfilmentService {
     const id = Number(req.id);
     const now = this.now();
     const retry = req.status === 'BUFFERED';
+    const newly = !req.buffered_at;
     const error = cause instanceof Error ? cause.message : String(cause);
     const attempts = await this.knex.transaction(async trx => {
       await lockPool(trx);
@@ -581,6 +591,7 @@ export class FulfilmentService {
       outcome: 'BUFFERED',
       requestId: id,
       bufferStage: stage,
+      newly,
       message:
         'Google did not answer in time. Your request is saved with priority and retried automatically.',
     };
