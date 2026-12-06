@@ -62,7 +62,8 @@ Read only. Record a source for each fact (file, command output, or "told by the 
 
 **Do**: copy the `gcaLicenseManager` block of [`templates/app-config.example.yaml`](templates/app-config.example.yaml)
 into the adopter's `app-config.yaml` (or a production overlay), keep `shadowMode: true`, set `gcp.mode: live`, the
-billing account from an environment variable, the directory and credentials modes, the links (absolute `https`, empty
+billing account from an environment variable, the directory mode (`gcp-core` reads the directory configured in the
+`gcpCore` block; `directory.fieldMapping` names its attributes) and the credentials mode with its `groups`, the links (absolute `https`, empty
 = hidden; placeholder domains refuse to start in production), the `retention` days of the operational tables, and the `jobs` schedules only where the built-in ones
 do not suit (every job runs once at a time across replicas; *Run now* needs `gca.superadmin.jobs.trigger`). Every key
 is commented in the template.
@@ -93,6 +94,8 @@ same commit. The backend needs PostgreSQL (it refuses SQLite at start) and runs 
 ## Phase 5. Verify
 
 - `GET /api/gca-license-manager/v1/health` answers `200` without credentials.
+- A signed-in user (with `gca.license.self.read`) gets `200` from `GET /api/gca-license-manager/v1/me/status`;
+  their catalog `User` entity needs `spec.profile.email` (the license key is that e-mail, lowercased).
 - An admin sees the *Shadow mode* badge (`🚧 Planned`, LOT-002).
 - The subscriptions history lists the GCA orders of the billing account, and only them (`🚧 Planned`, LOT-004).
 - The deviations list matches what the current tool shows (`🚧 Planned`, LOT-003).
@@ -100,8 +103,10 @@ same commit. The backend needs PostgreSQL (it refuses SQLite at start) and runs 
 ## Phase 6. Leave shadow mode
 
 **Do**, only on the operator's written decision: stop the previous tool's writes, set `shadowMode: false` (an absent key
-keeps shadow mode on; a value other than `true` / `false`, also as a string, stops the start), watch the next `purge`
-summary, the open deviations and the buffer.
+keeps shadow mode on; a value other than `true` / `false`, also as a string, stops the start; `false` with a simulated
+`gcp.mode` or `credentials.mode` stops the start too), watch the next `purge` summary (`reclaimAborted` means more
+than `policy.reclaimMaxShare` of the licenses looked idle: check the usage source before raising it), the open
+deviations and the buffer.
 
 ## Phase 7. Report upstream
 

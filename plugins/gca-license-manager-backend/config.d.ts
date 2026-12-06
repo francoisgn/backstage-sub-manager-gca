@@ -7,7 +7,7 @@ export interface Config {
   gcaLicenseManager?: {
     /**
      * Shadow mode (SUITE.md §5): every external write (license assign / unassign, group add / remove, e-mail) is
-     * logged and audited as `shadow_skip` instead of being sent. Absent = true (fail safe); `true` or `false` only (also as strings), anything else stops the start.
+     * logged and audited as `shadow_skip` instead of being sent. Absent = true (fail safe); `true` or `false` only (also as strings), anything else stops the start. `false` with a simulated `gcp.mode` or `credentials.mode` stops the start.
      * @visibility backend
      */
     shadowMode?: boolean;
@@ -21,6 +21,37 @@ export interface Config {
       orderIds?: string[];
       unitPricePerSeatMonthly?: number;
       currency?: string;
+      /** Seats of the simulated order (`mode: simulated`). */
+      simulatedSeats?: number;
+    };
+    /** Who adds the user to the IAM bundle groups (spec §7.3). @visibility backend */
+    credentials?: {
+      mode?: 'cloud-identity-groups' | 'none' | 'simulated';
+      groups?: string[];
+      reconcileMaxChangesPerRun?: number;
+    };
+    /** Directory source (spec §8.1). @visibility backend */
+    directory?: {
+      mode?: 'gcp-core' | 'simulated';
+      timeoutMs?: number;
+      fieldMapping?: {
+        [field in
+          | 'status'
+          | 'eligibilityCode'
+          | 'businessUnit'
+          | 'division'
+          | 'site'
+          | 'country'
+          | 'jobTitle'
+          | 'managerName'
+          | 'costCenter'
+          | 'isExternal']?: string;
+      };
+      simulatedCode?: string;
+    };
+    /** Each user notification can be switched off (spec §10). @visibility backend */
+    notifications?: {
+      events?: { [event: string]: boolean };
     };
     /** @visibility backend */
     policy?: {
@@ -28,6 +59,8 @@ export interface Config {
       defaultDuration?: string;
       renewalWindowDays?: number;
       unusedDays?: number;
+      /** Share (0 to 1) of the active licenses one purge run may reclaim for inactivity; default 0.25. */
+      reclaimMaxShare?: number;
       idleWarningDays?: number;
       expiryReminderDays?: number[];
       escalationTimeoutDays?: number;
