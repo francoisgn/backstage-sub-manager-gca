@@ -149,4 +149,80 @@ describeWithDatabase('JobRunner (PostgreSQL 16)', () => {
     const res = await r.run('purge', { trigger: 'SCHEDULER' });
     expect(res.error?.length).toBeLessThanOrEqual(1000);
   });
+
+  // Each run holds a pool connection for its job lock (gcp-core withAdvisoryLock is a transaction): without a bound,
+  // as many jobs as connections starting together (the scheduler at start) left none for their own work.
+  it('bounds the concurrent runs so the job locks never take every pool connection (pool of 4, five jobs)', async () => {
+    const r = runner();
+    const names = ['a', 'b', 'c', 'd', 'e'];
+    const started = { count: 0 };
+    let release!: () => void;
+    const allStarted = new Promise<void>(resolve => {
+      release = resolve;
+    });
+    const { knex } = db;
+    const job = async () => {
+      started.count += 1;
+      if (started.count === 2) release();
+      // Work that needs a second connection while the lock connection is held.
+      await knex.transaction(async trx => {
+        await allStarted;
+        await trx.raw('select 1');
+      });
+      return {};
+    };
+    for (const name of names) r.register(name, job);
+    const results = await Promise.all(
+      names.map(n => r.run(n, { trigger: 'SCHEDULER' })),
+    );
+    expect(results.map(x => x.status)).toEqual(names.map(() => 'OK'));
+  }, 15_000);
+
+  it('skips a second run of a job already running in this process without waiting for a slot', async () => {
+    const r = new JobRunner({
+      knex: db.knex,
+      logger: mockServices.logger.mock(),
+      maxConcurrent: 1,
+    });
+    let release!: () => void;
+    const gate = new Promise<void>(resolve => {
+      release = resolve;
+    });
+    r.register('purge', async () => {
+      await gate;
+      return {};
+    });
+    const first = r.run('purge', { trigger: 'SCHEDULER' });
+    const second = await r.run('purge', { trigger: 'MANUAL' });
+    expect(second.status).toBe('SKIPPED_LOCKED');
+    release();
+    expect((await first).status).toBe('OK');
+  }, 15_000);
+
+  it('runs the waiting jobs in turn once a slot frees', async () => {
+    const r = new JobRunner({
+      knex: db.knex,
+      logger: mockServices.logger.mock(),
+      maxConcurrent: 1,
+    });
+    const order: string[] = [];
+    for (const name of ['one', 'two', 'three'])
+      r.register(name, async () => {
+        order.push(`start ${name}`);
+        await new Promise(res => setTimeout(res, 20));
+        order.push(`end ${name}`);
+        return {};
+      });
+    await Promise.all(
+      ['one', 'two', 'three'].map(n => r.run(n, { trigger: 'SCHEDULER' })),
+    );
+    expect(order).toEqual([
+      'start one',
+      'end one',
+      'start two',
+      'end two',
+      'start three',
+      'end three',
+    ]);
+  }, 15_000);
 });

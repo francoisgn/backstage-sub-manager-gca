@@ -4,6 +4,11 @@
  *
  * Behavioural oracle (ADR 0003): internal/jobs/jobs.go:83-124 at 1cb8855. Departure: a run that finds the lock busy
  * is recorded `SKIPPED_LOCKED` (the oracle only logs it), so the Scheduled jobs panel shows it.
+ *
+ * The lock is a transaction (gcp-core `withAdvisoryLock`), so a running job holds one database connection for its
+ * whole run. At most `maxConcurrent` jobs run at once in a process; the others wait their turn. Without that bound,
+ * as many jobs as pool connections starting together (the scheduler at start) left none for their own queries and
+ * every one of them waited forever. A second run of a job already running in the process is skipped at once.
  */
 import type { LoggerService } from '@backstage/backend-plugin-api';
 import { withAdvisoryLock } from '@belayline/backstage-plugin-gcp-core-node';
@@ -31,6 +36,9 @@ export interface JobRunResult {
 
 const MAX_ERROR_LENGTH = 1000;
 
+/** Default bound on concurrent runs: each holds a lock connection and needs one more for its work. */
+export const DEFAULT_MAX_CONCURRENT_JOBS = 2;
+
 export function jobLockName(job: string): string {
   return `gca-license-manager:job:${job}`;
 }
@@ -39,10 +47,52 @@ export class JobRunner {
   private readonly jobs = new Map<string, JobFn>();
   private readonly knex: Knex;
   private readonly logger: LoggerService;
+  private readonly maxConcurrent: number;
+  private readonly runningJobs = new Set<string>();
+  private slotsInUse = 0;
+  private readonly waiting: Array<() => void> = [];
 
-  constructor(opts: { knex: Knex; logger: LoggerService }) {
+  constructor(opts: {
+    knex: Knex;
+    logger: LoggerService;
+    maxConcurrent?: number;
+  }) {
     this.knex = opts.knex;
     this.logger = opts.logger;
+    this.maxConcurrent = Math.max(
+      1,
+      opts.maxConcurrent ?? DEFAULT_MAX_CONCURRENT_JOBS,
+    );
+  }
+
+  private async acquireSlot(): Promise<void> {
+    if (this.slotsInUse < this.maxConcurrent) {
+      this.slotsInUse++;
+      return;
+    }
+    await new Promise<void>(resolve => this.waiting.push(resolve));
+  }
+
+  /** Hands the slot to the next waiting run, FIFO. */
+  private releaseSlot(): void {
+    const next = this.waiting.shift();
+    if (next) next();
+    else this.slotsInUse--;
+  }
+
+  private async recordSkipped(
+    name: string,
+    base: Record<string, unknown>,
+  ): Promise<JobRunResult> {
+    const [row] = await this.knex('job_runs')
+      .insert({
+        ...base,
+        status: 'SKIPPED_LOCKED',
+        finished_at: this.knex.fn.now(),
+      })
+      .returning('id');
+    this.logger.info(`job ${name} skipped: already running`);
+    return { job: name, runId: Number(row.id), status: 'SKIPPED_LOCKED' };
   }
 
   register(name: string, fn: JobFn): void {
@@ -71,6 +121,26 @@ export class JobRunner {
       trigger: opts.trigger,
       actor: opts.actor ?? null,
     };
+    if (this.runningJobs.has(name)) return this.recordSkipped(name, base);
+    this.runningJobs.add(name);
+    try {
+      await this.acquireSlot();
+      try {
+        return await this.runLocked(name, fn, opts, base);
+      } finally {
+        this.releaseSlot();
+      }
+    } finally {
+      this.runningJobs.delete(name);
+    }
+  }
+
+  private async runLocked(
+    name: string,
+    fn: JobFn,
+    opts: { trigger: JobTrigger; actor?: string },
+    base: Record<string, unknown>,
+  ): Promise<JobRunResult> {
     const lock = await withAdvisoryLock(
       this.knex,
       jobLockName(name),
@@ -114,14 +184,6 @@ export class JobRunner {
       },
     );
     if (lock.acquired) return lock.result;
-    const [row] = await this.knex('job_runs')
-      .insert({
-        ...base,
-        status: 'SKIPPED_LOCKED',
-        finished_at: this.knex.fn.now(),
-      })
-      .returning('id');
-    this.logger.info(`job ${name} skipped: already running`);
-    return { job: name, runId: Number(row.id), status: 'SKIPPED_LOCKED' };
+    return this.recordSkipped(name, base);
   }
 }
