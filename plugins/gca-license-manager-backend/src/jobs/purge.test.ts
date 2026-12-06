@@ -358,6 +358,49 @@ describeWithDatabase('purge job (PostgreSQL 16 + simulator)', () => {
       ]);
     });
 
+    // Review LOT-002 finding 5: in shadow mode an expired license was journalled removedExpired, and audited, at every
+    // hourly run. It is reported once per license and reason; the summary still counts it.
+    it('reports a removal skipped by shadow mode once per license, and still counts it', async () => {
+      let clock = now;
+      const s = await setup({
+        notices: true,
+        shadowMode: true,
+        clock: () => clock,
+      });
+      await s.grant('short.user@example.com', 8, 7);
+      for (let i = 0; i < 3; i++) {
+        clock = new Date(now.getTime() + i * 60 * 60 * 1000);
+        expect(await s.job(ctx)).toMatchObject({
+          expired: 0,
+          shadowSkipped: 1,
+        });
+      }
+      expect(
+        (await s.journal()).map(n => [n.event_type, n.recipient, n.status]),
+      ).toEqual([
+        ['removedExpired', 'short.user@example.com', 'SHADOW_SKIPPED'],
+      ]);
+      expect(
+        await db
+          .knex('gca_audit_log')
+          .where({ action: 'license.unassign', dry_run: true })
+          .count({ n: '*' }),
+      ).toEqual([{ n: '1' }]);
+      // Two days later the user holds a new license, already past its end: a new removal to report.
+      clock = new Date(now.getTime() + 2 * DAY);
+      await db
+        .knex('license_assignments')
+        .where({ user_email: 'short.user@example.com' })
+        .update({
+          assigned_at: new Date(clock.getTime() - DAY),
+          expires_at: new Date(clock.getTime() - 1000),
+        });
+      await s.job(ctx);
+      expect(
+        (await s.journal()).filter(n => n.event_type === 'removedExpired'),
+      ).toHaveLength(2);
+    });
+
     it('sends no notice for a license due for removal that was not removed', async () => {
       const s = await setup({ notices: true });
       await s.grant('lazy.idle@example.com', 8, 30);

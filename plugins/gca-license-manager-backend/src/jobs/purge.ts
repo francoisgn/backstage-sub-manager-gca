@@ -9,6 +9,9 @@
  * the expiry reminders and the idle warning (engines `expiryReminderDue`, `idleWarningDue`). Each notice is sent
  * once: the last one comes from the notifications journal (SENT, SHADOW_SKIPPED or DISABLED; a FAILED delivery is
  * tried again at the next run).
+ *
+ * Shadow mode: a removal stays due at every run; it is reported (notice journalled SHADOW_SKIPPED, `license.unassign`
+ * audited dry-run) once per license and reason, then only counted in `shadowSkipped`.
  */
 import {
   DAY_MS,
@@ -55,6 +58,31 @@ async function lastNotices(
     });
   }
   return out;
+}
+
+const REMOVAL_EVENTS = {
+  EXPIRED: 'removedExpired',
+  UNUSED: 'removedUnused',
+} as const;
+
+/** Last removal notice journalled per event and recipient (`<event> <email>` → epoch ms), whatever its status. */
+async function lastRemovalNotices(
+  knex: Knex,
+  emails: string[],
+): Promise<Map<string, number>> {
+  if (emails.length === 0) return new Map();
+  const rows: { recipient: string; event_type: string; last: Date }[] =
+    await knex('notifications')
+      .whereIn('event_type', Object.values(REMOVAL_EVENTS))
+      .whereIn('recipient', emails)
+      .groupBy('recipient', 'event_type')
+      .select('recipient', 'event_type', knex.raw('max(created_at) as last'));
+  return new Map(
+    rows.map(r => [
+      `${r.event_type} ${r.recipient}`,
+      new Date(r.last).getTime(),
+    ]),
+  );
 }
 
 export function createPurgeJob(opts: {
@@ -199,6 +227,26 @@ export function createPurgeJob(opts: {
     }
     let failed = 0;
     let shadowSkipped = 0;
+    // Review LOT-002 finding 5: in shadow mode a removal stays due at every run; it is reported (notice, audit row)
+    // once per license and reason, then only counted. The journal of the removal notices is the record.
+    if (opts.removal.shadowMode && opts.notices) {
+      const assignedAt = new Map(
+        active.map(a => [Number(a.id), new Date(a.assigned_at).getTime()]),
+      );
+      const reported = await lastRemovalNotices(
+        knex,
+        [...due.EXPIRED, ...due.UNUSED].map(l => l.userEmail),
+      );
+      for (const reason of ['EXPIRED', 'UNUSED'] as const) {
+        const event = REMOVAL_EVENTS[reason];
+        due[reason] = due[reason].filter(l => {
+          const last = reported.get(`${event} ${l.userEmail}`);
+          const already = last !== undefined && last >= assignedAt.get(l.id)!;
+          if (already) shadowSkipped++;
+          return !already;
+        });
+      }
+    }
     const removed = { EXPIRED: 0, UNUSED: 0 };
     for (const reason of ['EXPIRED', 'UNUSED'] as const) {
       if (due[reason].length === 0) continue;
@@ -213,14 +261,11 @@ export function createPurgeJob(opts: {
       shadowSkipped += r.shadowSkipped.length;
       // A removal skipped by shadow mode is still told: the notifier journals it SHADOW_SKIPPED.
       for (const l of [...r.removed, ...r.shadowSkipped]) {
-        await opts.notices?.notifier.notify(
-          reason === 'EXPIRED' ? 'removedExpired' : 'removedUnused',
-          {
-            email: l.userEmail,
-            at,
-            ...(reason === 'UNUSED' ? { unusedDays: opts.unusedDays } : {}),
-          },
-        );
+        await opts.notices?.notifier.notify(REMOVAL_EVENTS[reason], {
+          email: l.userEmail,
+          at,
+          ...(reason === 'UNUSED' ? { unusedDays: opts.unusedDays } : {}),
+        });
       }
     }
     if (removed.EXPIRED + removed.UNUSED > 0) opts.onSeatsFreed?.();
