@@ -201,7 +201,7 @@ CREATE TABLE gca_audit_log (
   reason       TEXT,
   ticket_ref   TEXT,
   dry_run      BOOLEAN NOT NULL DEFAULT FALSE,
-  details_json JSONB NOT NULL DEFAULT '{}'::jsonb
+  details_json JSONB -- written by gcp-core createDatabaseAuditLog (null when no details)
 );
 CREATE INDEX gca_audit_log_occurred ON gca_audit_log (occurred_at DESC);
 CREATE FUNCTION gca_audit_log_append_only() RETURNS trigger LANGUAGE plpgsql AS $$

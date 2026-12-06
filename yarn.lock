@@ -1932,6 +1932,30 @@ __metadata:
   languageName: node
   linkType: hard
 
+"@backstage/plugin-catalog-node@npm:^3.0.0":
+  version: 3.0.0
+  resolution: "@backstage/plugin-catalog-node@npm:3.0.0"
+  dependencies:
+    "@backstage/backend-plugin-api": "npm:^1.12.0"
+    "@backstage/catalog-client": "npm:^1.16.4"
+    "@backstage/catalog-model": "npm:^1.10.3"
+    "@backstage/errors": "npm:^1.4.0"
+    "@backstage/plugin-catalog-common": "npm:^1.2.2"
+    "@backstage/plugin-permission-common": "npm:^0.9.13"
+    "@backstage/plugin-permission-node": "npm:^0.11.6"
+    "@backstage/types": "npm:^1.2.2"
+    "@opentelemetry/api": "npm:^1.9.0"
+    lodash: "npm:^4.17.21"
+    yaml: "npm:^2.0.0"
+  peerDependencies:
+    "@backstage/backend-test-utils": ^1.12.0
+  peerDependenciesMeta:
+    "@backstage/backend-test-utils":
+      optional: true
+  checksum: 10c0/5184d0c4d0a432e3496eed44663239ebb350a0fa6ef49f23273247252c8bfca0f186eb1d514382d19018fe0c49097f9b909961efd6fda86ceb041cb5fe5b468b
+  languageName: node
+  linkType: hard
+
 "@backstage/plugin-events-node@npm:^0.5.0":
   version: 0.5.0
   resolution: "@backstage/plugin-events-node@npm:0.5.0"
@@ -2045,6 +2069,8 @@ __metadata:
     "@backstage/plugin-permission-node": "npm:^0.11.6"
     "@belayline/backstage-plugin-gca-license-manager-common": "workspace:^"
     "@belayline/backstage-plugin-gca-license-manager-node": "workspace:^"
+    "@belayline/backstage-plugin-gcp-core-common": "git+https://github.com/francoisgn/backstage-gcp-core-specs.git#workspace=@belayline/backstage-plugin-gcp-core-common&commit=606caaae66d861de57bf6bedd84d91e918e518f7"
+    "@belayline/backstage-plugin-gcp-core-node": "git+https://github.com/francoisgn/backstage-gcp-core-specs.git#workspace=@belayline/backstage-plugin-gcp-core-node&commit=606caaae66d861de57bf6bedd84d91e918e518f7"
     "@types/express": "npm:^4.17.25"
     "@types/supertest": "npm:^7.2.1"
     express: "npm:^4.22.1"
@@ -2095,6 +2121,33 @@ __metadata:
     react-router-dom: ^6.30.2 || ^7.18.3
   languageName: unknown
   linkType: soft
+
+"@belayline/backstage-plugin-gcp-core-common@git+https://github.com/francoisgn/backstage-gcp-core-specs.git#workspace=@belayline/backstage-plugin-gcp-core-common&commit=606caaae66d861de57bf6bedd84d91e918e518f7":
+  version: 0.1.0
+  resolution: "@belayline/backstage-plugin-gcp-core-common@https://github.com/francoisgn/backstage-gcp-core-specs.git#workspace=%40belayline%2Fbackstage-plugin-gcp-core-common&commit=606caaae66d861de57bf6bedd84d91e918e518f7"
+  dependencies:
+    "@backstage/plugin-permission-common": "npm:^0.9.13"
+    zod: "npm:^4.6.7"
+  checksum: 10c0/281e3769a24bf669d8b95a363228c5d9c4c66112d20bc0fc63344d0cc7ef6c8c6090724809603ab779d1e99a1540a2bbcc252eeb3e455785b2dbc965afebbb1a
+  languageName: node
+  linkType: hard
+
+"@belayline/backstage-plugin-gcp-core-node@git+https://github.com/francoisgn/backstage-gcp-core-specs.git#workspace=@belayline/backstage-plugin-gcp-core-node&commit=606caaae66d861de57bf6bedd84d91e918e518f7":
+  version: 0.1.0
+  resolution: "@belayline/backstage-plugin-gcp-core-node@https://github.com/francoisgn/backstage-gcp-core-specs.git#workspace=%40belayline%2Fbackstage-plugin-gcp-core-node&commit=606caaae66d861de57bf6bedd84d91e918e518f7"
+  dependencies:
+    "@backstage/backend-plugin-api": "npm:^1.12.0"
+    "@backstage/catalog-model": "npm:^1.10.3"
+    "@backstage/config": "npm:^1.3.11"
+    "@backstage/errors": "npm:^1.4.0"
+    "@backstage/plugin-catalog-node": "npm:^3.0.0"
+    "@belayline/backstage-plugin-gcp-core-common": "npm:^0.1.0"
+    google-auth-library: "npm:^9.15.1"
+    knex: "npm:^3.0.0"
+    zod: "npm:^4.6.7"
+  checksum: 10c0/a2765851cafcba23f384108c31ff66118e820bb2602f7980e42befe3a8f84306f9b110b6e2d7103f2389a84b66e49facaa7f2327a4d8374bb55ef984db6ca411
+  languageName: node
+  linkType: hard
 
 "@changesets/types@npm:^4.0.1":
   version: 4.1.0
@@ -10701,7 +10754,7 @@ __metadata:
   languageName: node
   linkType: hard
 
-"google-auth-library@npm:^9.6.3":
+"google-auth-library@npm:^9.15.1, google-auth-library@npm:^9.6.3":
   version: 9.15.1
   resolution: "google-auth-library@npm:9.15.1"
   dependencies:

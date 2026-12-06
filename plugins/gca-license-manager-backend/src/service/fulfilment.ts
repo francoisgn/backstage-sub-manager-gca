@@ -1,0 +1,495 @@
+/**
+ * Fulfilment pipeline: seat reservation, credentials, Google license, persistence (spec §4.5).
+ *
+ * Behavioural oracle (ADR 0003): internal/service/fulfil.go:47-362 at 1cb8855, docs/wiki/Request-Lifecycle.md.
+ * The only critical section is the seat reservation (PostgreSQL advisory lock through gcp-core, a few ms and one
+ * pool read): slow Google calls never run under the lock. Every external write goes through `shadowWrite()`.
+ */
+import type { LoggerService } from '@backstage/backend-plugin-api';
+import {
+  effectiveAvailableSeats,
+  PRIORITY_BUFFERED,
+  PRIORITY_NORMAL,
+  queuePositions,
+  RequestStatus,
+} from '@belayline/backstage-plugin-gca-license-manager-common';
+import { GcpCoreError } from '@belayline/backstage-plugin-gcp-core-common';
+import {
+  AuditLog,
+  shadowWrite,
+  withAdvisoryLock,
+} from '@belayline/backstage-plugin-gcp-core-node';
+import type { GcaCredentialsProvider } from '@belayline/backstage-plugin-gca-license-manager-node';
+import { Knex } from 'knex';
+import { ProcurementClient, ProcurementError } from '../procurement/client';
+import { CredentialsError } from './credentials';
+
+export const POOL_LOCK = 'gca-license-manager:pool';
+
+// oracle: internal/service/fulfil.go:214
+export const SHADOW_FAILURE_MESSAGE =
+  'The license manager runs in read-only shadow mode: it does not assign licenses yet. Nothing was granted and your request is closed; submit a new one once licenses are assigned.';
+
+export type FulfilOutcome = 'ASSIGNED' | 'QUEUED' | 'BUFFERED' | 'FAILED';
+export type BufferStage = 'CREDENTIALS' | 'LICENSE';
+
+export interface FulfilResult {
+  outcome: FulfilOutcome;
+  requestId: number;
+  message: string;
+  assignmentId?: number;
+  queuePosition?: number;
+  queueTotal?: number;
+  bufferStage?: BufferStage;
+}
+
+export interface FulfilmentOptions {
+  knex: Knex;
+  procurement: ProcurementClient;
+  credentials: GcaCredentialsProvider;
+  audit: AuditLog;
+  logger: LoggerService;
+  shadowMode: boolean;
+  durations: Array<{ code: string; days: number }>;
+  bufferMaxAttempts: number;
+  now?: () => Date;
+  /** How long to try the non-blocking pool lock before buffering (default 2 s). */
+  lockWaitMs?: number;
+  /** Whether Google already licenses the user on the order (pool snapshot); unknown = false. */
+  isLicensed?: (subscriptionId: string, email: string) => Promise<boolean>;
+}
+
+interface RequestRow {
+  id: string | number;
+  user_email: string;
+  status: RequestStatus;
+  origin: string;
+  duration_code: string;
+  dir_outcome: string | null;
+  decision: string | null;
+  decision_by: string | null;
+  admin_reservation: boolean;
+  reserved_at: Date | null;
+  credentials_at: Date | null;
+  dir_snapshot_json: {
+    site?: string;
+    businessUnit?: string;
+    eligibilityCode?: string;
+  } | null;
+}
+
+class ShadowSkipped extends Error {
+  constructor(readonly stage: BufferStage) {
+    super(`${stage}: skipped in shadow mode`);
+  }
+}
+
+/** Timeouts, network errors, 429 and 5xx are retried through the buffer; everything else fails the request. */
+export function isRetryable(err: unknown): boolean {
+  if (err instanceof ProcurementError || err instanceof CredentialsError)
+    return err.retryable;
+  if (err instanceof GcpCoreError) return err.code === 'UPSTREAM_UNAVAILABLE';
+  const name = (err as Error)?.name;
+  return name === 'TimeoutError' || name === 'AbortError';
+}
+
+const sleep = (ms: number) => new Promise(r => setTimeout(r, ms));
+
+export class FulfilmentService {
+  private readonly knex: Knex;
+  private readonly now: () => Date;
+
+  constructor(private readonly options: FulfilmentOptions) {
+    this.knex = options.knex;
+    this.now = options.now ?? (() => new Date());
+  }
+
+  /** Google's available count minus the live reservations (engine `effectiveAvailableSeats`). */
+  async effectiveAvailableSeats(
+    subscriptionId: string,
+    excludeRequestId?: number,
+  ): Promise<number> {
+    const pool = await this.options.procurement.getLicensePool(
+      subscriptionId,
+      'UX',
+    );
+    return effectiveAvailableSeats(
+      pool.available,
+      await this.reservations(),
+      this.now(),
+      excludeRequestId,
+    );
+  }
+
+  private async reservations() {
+    const rows = await this.knex('license_requests')
+      .whereNotNull('reserved_at')
+      .whereNull('license_at')
+      .select('id', 'status', 'reserved_at', 'license_at');
+    return rows.map(r => ({
+      requestId: Number(r.id),
+      status: r.status as RequestStatus,
+      reservedAt: new Date(r.reserved_at),
+      licenseAt: r.license_at ? new Date(r.license_at) : null,
+    }));
+  }
+
+  /**
+   * Runs the pipeline for a request ready to be fulfilled: DRAFT with a directory OK, approved escalation, QUEUED
+   * (queue served) or BUFFERED (retry).
+   */
+  async submit(
+    requestId: number,
+    opts: { actor?: string; priority?: number },
+  ): Promise<FulfilResult> {
+    const req: RequestRow | undefined = await this.knex('license_requests')
+      .where({ id: requestId })
+      .first();
+    const ready =
+      req &&
+      ((req.status === 'DRAFT' && req.dir_outcome === 'OK') ||
+        (req.status === 'PENDING_ADMIN' && req.decision === 'APPROVED') ||
+        req.status === 'QUEUED' ||
+        req.status === 'BUFFERED');
+    if (!req || !ready)
+      throw new Error(
+        `request ${requestId} cannot be fulfilled in its current status`,
+      );
+    const id = Number(req.id);
+    const email = req.user_email;
+    const priority = opts.priority ?? PRIORITY_NORMAL;
+
+    const current = await this.knex('subscriptions')
+      .where({ is_current: true, state: 'ACTIVE' })
+      .first();
+    if (!current) return this.toQueue(req, priority);
+
+    const alreadyLicensed =
+      (await this.options.isLicensed?.(current.id, email)) ?? false;
+    if (!alreadyLicensed && !req.reserved_at) {
+      let full: boolean;
+      try {
+        full = await this.reserveSeat(id, current.id);
+      } catch (err) {
+        return isRetryable(err)
+          ? this.toBuffer(req, this.firstPendingStage(req), err)
+          : this.fail(req, this.firstPendingStage(req), err);
+      }
+      if (full) return this.toQueue(req, priority);
+      req.reserved_at = this.now();
+    }
+
+    try {
+      if (!req.credentials_at) {
+        await this.write(
+          'gca.credentials.grant',
+          email,
+          opts.actor,
+          'CREDENTIALS',
+          () => this.options.credentials.grantAccess(email),
+        );
+        req.credentials_at = this.now();
+        await this.knex('license_requests').where({ id }).update({
+          credentials_at: req.credentials_at,
+          updated_at: this.now(),
+        });
+      }
+      if (!alreadyLicensed) {
+        await this.write(
+          'gca.license.assign',
+          email,
+          opts.actor,
+          'LICENSE',
+          () => this.options.procurement.assign(current.id, [email], 'UX'),
+        );
+      }
+    } catch (err) {
+      const stage: BufferStage =
+        err instanceof ShadowSkipped ? err.stage : this.firstPendingStage(req);
+      if (err instanceof ShadowSkipped)
+        return {
+          ...(await this.fail(req, stage, err)),
+          message: SHADOW_FAILURE_MESSAGE,
+        };
+      return isRetryable(err)
+        ? this.toBuffer(req, stage, err)
+        : this.fail(req, stage, err);
+    }
+    return this.persist(req, current.id, opts.actor);
+  }
+
+  private firstPendingStage(req: RequestRow): BufferStage {
+    return req.credentials_at ? 'LICENSE' : 'CREDENTIALS';
+  }
+
+  private async write(
+    action: string,
+    target: string,
+    actor: string | undefined,
+    stage: BufferStage,
+    fn: () => Promise<void>,
+  ) {
+    const r = await shadowWrite({
+      shadowMode: this.options.shadowMode,
+      logger: this.options.logger,
+      audit: this.options.audit,
+      action,
+      target,
+      actor: actor ?? 'system:fulfilment',
+      write: fn,
+    });
+    if (!r.executed) throw new ShadowSkipped(stage);
+  }
+
+  /** The critical section: true when the pool is full. Throws a retryable error when the lock stays busy. */
+  private async reserveSeat(
+    requestId: number,
+    subscriptionId: string,
+  ): Promise<boolean> {
+    const deadline = Date.now() + (this.options.lockWaitMs ?? 2000);
+    for (;;) {
+      const r = await withAdvisoryLock(this.knex, POOL_LOCK, async () => {
+        if (
+          (await this.effectiveAvailableSeats(subscriptionId, requestId)) <= 0
+        )
+          return true;
+        await this.knex('license_requests')
+          .where({ id: requestId })
+          .update({ reserved_at: this.now(), updated_at: this.now() });
+        return false;
+      });
+      if (r.acquired) return r.result;
+      if (Date.now() >= deadline) {
+        const e = new Error('the license pool lock stays busy');
+        e.name = 'TimeoutError';
+        throw e;
+      }
+      await sleep(25);
+    }
+  }
+
+  private async persist(
+    req: RequestRow,
+    subscriptionId: string,
+    actor?: string,
+  ): Promise<FulfilResult> {
+    const id = Number(req.id);
+    const now = this.now();
+    const days = this.options.durations.find(
+      d => d.code === req.duration_code,
+    )?.days;
+    if (days === undefined)
+      throw new Error(`unknown duration ${req.duration_code}`);
+    const approved = req.decision === 'APPROVED';
+    // The administrator who provides the license (oracle: internal/service/fulfil.go:330-345).
+    let assignedBy: string | null = null;
+    if (actor && actor !== req.user_email) assignedBy = actor;
+    else if (approved) assignedBy = req.decision_by;
+    const assignmentId = await this.knex.transaction(async trx => {
+      // A stale active record (deviation) is closed first (oracle: internal/service/fulfil.go:130-136).
+      await trx('license_assignments')
+        .where({ user_email: req.user_email })
+        .whereNull('ended_at')
+        .update({
+          ended_at: now,
+          end_reason: 'EXTERNAL_REMOVAL',
+          ended_by: 'system',
+        });
+      const [row] = await trx('license_assignments')
+        .insert({
+          user_email: req.user_email,
+          subscription_id: subscriptionId,
+          request_id: id,
+          source: req.origin === 'ADMIN' || approved ? 'ADMIN' : 'AUTO',
+          assigned_by: assignedBy,
+          duration_code: req.duration_code,
+          assigned_at: now,
+          expires_at: new Date(now.getTime() + days * 24 * 60 * 60 * 1000),
+          site: req.dir_snapshot_json?.site ?? null,
+          business_unit: req.dir_snapshot_json?.businessUnit ?? null,
+          eligibility_code: req.dir_snapshot_json?.eligibilityCode ?? null,
+          admin_reserved: req.admin_reservation && !!assignedBy,
+          admin_reserved_by: req.admin_reservation ? assignedBy : null,
+          admin_reserved_at: req.admin_reservation && assignedBy ? now : null,
+        })
+        .returning('id');
+      const aid = Number(row.id);
+      await trx('license_requests').where({ id }).update({
+        status: 'ASSIGNED',
+        license_at: now,
+        completed_at: now,
+        assignment_id: aid,
+        updated_at: now,
+      });
+      await trx('buffer_entries')
+        .where({ request_id: id, status: 'PENDING' })
+        .update({ status: 'DONE', resolved_at: now });
+      await trx('queue_entries')
+        .where({ request_id: id, status: 'WAITING' })
+        .update({ status: 'SERVED', left_at: now });
+      return aid;
+    });
+    return {
+      outcome: 'ASSIGNED',
+      requestId: id,
+      assignmentId,
+      message: 'Your Gemini Code Assist license is active.',
+    };
+  }
+
+  private async toQueue(
+    req: RequestRow,
+    requested: number,
+  ): Promise<FulfilResult> {
+    const id = Number(req.id);
+    const now = this.now();
+    // Buffered users keep their head start (oracle: internal/service/fulfil.go:275-277).
+    const priority =
+      req.status === 'BUFFERED'
+        ? Math.max(requested, PRIORITY_BUFFERED)
+        : requested;
+    await this.knex.transaction(async trx => {
+      await trx.raw(
+        `INSERT INTO queue_entries (request_id, user_email, priority, enqueued_at) VALUES (?, ?, ?, ?)
+         ON CONFLICT (user_email) WHERE status = 'WAITING' DO NOTHING`,
+        [id, req.user_email, priority, now],
+      );
+      await trx('buffer_entries')
+        .where({ request_id: id, status: 'PENDING' })
+        .update({ status: 'DONE', resolved_at: now });
+      await trx('license_requests')
+        .where({ id })
+        .update({
+          status: 'QUEUED',
+          reserved_at: null,
+          queued_at: trx.raw('coalesce(queued_at, ?)', [now]),
+          updated_at: now,
+        });
+    });
+    const waiting = await this.knex('queue_entries')
+      .where({ status: 'WAITING' })
+      .select('id', 'user_email', 'priority', 'enqueued_at');
+    const { positions, depth } = queuePositions(
+      waiting.map(w => ({
+        id: Number(w.id),
+        userEmail: w.user_email,
+        priority: w.priority,
+        enqueuedAt: new Date(w.enqueued_at),
+      })),
+    );
+    const position = positions.get(req.user_email) ?? depth;
+    return {
+      outcome: 'QUEUED',
+      requestId: id,
+      queuePosition: position,
+      queueTotal: depth,
+      message: `The license pool is exhausted. Your request is validated and you are #${position} in the waiting list.`,
+    };
+  }
+
+  private async toBuffer(
+    req: RequestRow,
+    stage: BufferStage,
+    cause: unknown,
+  ): Promise<FulfilResult> {
+    const id = Number(req.id);
+    const now = this.now();
+    const retry = req.status === 'BUFFERED';
+    const error = cause instanceof Error ? cause.message : String(cause);
+    const attempts = await this.knex.transaction(async trx => {
+      const { rows } = await trx.raw(
+        `INSERT INTO buffer_entries (request_id, user_email, stage, created_at, last_error, attempts, last_attempt_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT (user_email) WHERE status = 'PENDING' DO UPDATE
+         SET stage = EXCLUDED.stage, last_error = EXCLUDED.last_error,
+             attempts = buffer_entries.attempts + EXCLUDED.attempts, last_attempt_at = EXCLUDED.last_attempt_at
+         RETURNING attempts`,
+        [id, req.user_email, stage, now, error, retry ? 1 : 0, now],
+      );
+      await trx('queue_entries')
+        .where({ request_id: id, status: 'WAITING' })
+        .update({ status: 'BUFFERED', left_at: now });
+      const n = Number(rows[0].attempts);
+      if (n >= this.options.bufferMaxAttempts) {
+        await trx('buffer_entries')
+          .where({ request_id: id, status: 'PENDING' })
+          .update({ status: 'ABANDONED', resolved_at: now });
+        await trx('license_requests')
+          .where({ id })
+          .update({
+            status: 'FAILED',
+            completed_at: now,
+            failure_reason: `${stage}: retries exhausted after ${n} attempts (${error})`,
+            updated_at: now,
+          });
+      } else {
+        await trx('license_requests')
+          .where({ id })
+          .update({
+            status: 'BUFFERED',
+            buffered_at: trx.raw('coalesce(buffered_at, ?)', [now]),
+            updated_at: now,
+          });
+      }
+      return n;
+    });
+    if (attempts >= this.options.bufferMaxAttempts) {
+      this.options.logger.error(
+        `buffer entry abandoned: ${req.user_email}, stage ${stage}, ${attempts} attempts`,
+      );
+      return {
+        outcome: 'FAILED',
+        requestId: id,
+        message:
+          'The request could not be completed after many retries. Administrators have been notified.',
+      };
+    }
+    return {
+      outcome: 'BUFFERED',
+      requestId: id,
+      bufferStage: stage,
+      message:
+        'Google did not answer in time. Your request is saved with priority and retried automatically.',
+    };
+  }
+
+  private async fail(
+    req: RequestRow,
+    stage: BufferStage,
+    cause: unknown,
+  ): Promise<FulfilResult> {
+    const id = Number(req.id);
+    const now = this.now();
+    if (!(cause instanceof ShadowSkipped)) {
+      this.options.logger.error(
+        `request ${id} failed at ${stage}: ${
+          cause instanceof Error ? cause.message : String(cause)
+        }`,
+      );
+    }
+    await this.knex.transaction(async trx => {
+      await trx('license_requests')
+        .where({ id })
+        .update({
+          status: 'FAILED',
+          completed_at: now,
+          failure_reason: `${stage}: ${
+            cause instanceof Error ? cause.message : String(cause)
+          }`,
+          updated_at: now,
+        });
+      await trx('buffer_entries')
+        .where({ request_id: id, status: 'PENDING' })
+        .update({ status: 'ABANDONED', resolved_at: now });
+      await trx('queue_entries')
+        .where({ request_id: id, status: 'WAITING' })
+        .update({ status: 'CANCELLED', left_at: now });
+    });
+    return {
+      outcome: 'FAILED',
+      requestId: id,
+      message:
+        'A technical error prevented the assignment. Please contact an administrator.',
+    };
+  }
+}

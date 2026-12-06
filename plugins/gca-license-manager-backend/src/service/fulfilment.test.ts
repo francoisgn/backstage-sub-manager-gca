@@ -1,0 +1,276 @@
+import { mockServices } from '@backstage/backend-test-utils';
+import {
+  createDatabaseAuditLog,
+  createSimulatedCloudIdentityGroupsClient,
+  withAdvisoryLock,
+} from '@belayline/backstage-plugin-gcp-core-node';
+import {
+  createTestDatabase,
+  describeWithDatabase,
+  TestDatabase,
+} from '../__testUtils__/testDatabase';
+import { applyMigrations } from '../database/migrations';
+import { SimulatedProcurement } from '../procurement/simulator';
+import {
+  createGroupsCredentials,
+  createSimulatedCredentials,
+} from './credentials';
+import {
+  FulfilmentService,
+  POOL_LOCK,
+  SHADOW_FAILURE_MESSAGE,
+} from './fulfilment';
+
+const now = new Date('2030-03-10T09:00:00Z');
+const GROUP = 'gca-users@example.com';
+const DAY = 24 * 60 * 60 * 1000;
+
+// Behavioural oracle: internal/service/fulfil.go:47-362 and internal/service/service_test.go:42-300 at 1cb8855
+describeWithDatabase('FulfilmentService (PostgreSQL 16 + simulators)', () => {
+  let db: TestDatabase;
+  beforeEach(async () => {
+    db = await createTestDatabase();
+    await applyMigrations(db.knex);
+  });
+  afterEach(async () => {
+    await db.drop();
+  });
+
+  async function setup(
+    opts: {
+      seats?: number;
+      shadowMode?: boolean;
+      current?: boolean;
+      credentials?: 'groups' | 'simulated';
+    } = {},
+  ) {
+    const procurement = new SimulatedProcurement({
+      billingAccountId: 'AAAAAA-BBBBBB-CCCCCC',
+      seats: opts.seats ?? 2,
+      now: () => now,
+    });
+    const [order] = await procurement.listOrders('JOB');
+    if (opts.current !== false) {
+      await db.knex('subscriptions').insert({
+        id: order.name,
+        state: 'ACTIVE',
+        is_current: true,
+        seats_total: opts.seats ?? 2,
+      });
+    }
+    const groups = createSimulatedCloudIdentityGroupsClient({ [GROUP]: [] });
+    const service = new FulfilmentService({
+      knex: db.knex,
+      procurement,
+      credentials:
+        opts.credentials === 'simulated'
+          ? createSimulatedCredentials()
+          : createGroupsCredentials(groups, [GROUP]),
+      audit: createDatabaseAuditLog({ knex: db.knex, table: 'gca_audit_log' }),
+      logger: mockServices.logger.mock(),
+      shadowMode: opts.shadowMode ?? false,
+      durations: [{ code: '1M', days: 30 }],
+      bufferMaxAttempts: 3,
+      now: () => now,
+      lockWaitMs: 200,
+    });
+    const draft = async (email: string) => {
+      const [{ id }] = await db
+        .knex('license_requests')
+        .insert({
+          user_email: email,
+          status: 'DRAFT',
+          duration_code: '1M',
+          dir_outcome: 'OK',
+        })
+        .returning('id');
+      return Number(id);
+    };
+    const request = (id: number) =>
+      db.knex('license_requests').where({ id }).first();
+    return { service, procurement, order, groups, draft, request };
+  }
+
+  it('assigns a seat: credentials, Google license, assignment with its expiry, request ASSIGNED', async () => {
+    const { service, procurement, order, groups, draft, request } =
+      await setup();
+    const id = await draft('jane.doe@example.com');
+    const res = await service.submit(id, { actor: 'jane.doe@example.com' });
+    expect(res.outcome).toBe('ASSIGNED');
+    expect(await groups.isMember(GROUP, 'jane.doe@example.com')).toBe(true);
+    expect(
+      (await procurement.enumerateLicensedUsers(order.name, 'JOB')).map(
+        u => u.email,
+      ),
+    ).toEqual(['jane.doe@example.com']);
+    const a = await db
+      .knex('license_assignments')
+      .where({ user_email: 'jane.doe@example.com' })
+      .first();
+    expect(a).toMatchObject({
+      source: 'AUTO',
+      subscription_id: order.name,
+      duration_code: '1M',
+      ended_at: null,
+    });
+    expect(
+      new Date(a.expires_at).getTime() - new Date(a.assigned_at).getTime(),
+    ).toBe(30 * DAY);
+    expect(await request(id)).toMatchObject({
+      status: 'ASSIGNED',
+      assignment_id: a.id,
+    });
+  });
+
+  // oracle: internal/service/service_test.go:90-107 (TestQueue)
+  it('queues when the pool is exhausted, with a position, holding no seat', async () => {
+    const { service, draft, request } = await setup({ seats: 1 });
+    expect(
+      (await service.submit(await draft('first.user@example.com'), {})).outcome,
+    ).toBe('ASSIGNED');
+    const second = await service.submit(
+      await draft('second.user@example.com'),
+      {},
+    );
+    expect(second).toMatchObject({
+      outcome: 'QUEUED',
+      queuePosition: 1,
+      queueTotal: 1,
+    });
+    const third = await service.submit(
+      await draft('third.user@example.com'),
+      {},
+    );
+    expect(third).toMatchObject({
+      outcome: 'QUEUED',
+      queuePosition: 2,
+      queueTotal: 2,
+    });
+    expect(await request(third.requestId)).toMatchObject({
+      status: 'QUEUED',
+      reserved_at: null,
+    });
+  });
+
+  it('queues when there is no current subscription', async () => {
+    const { service, draft } = await setup({ current: false });
+    expect(
+      (await service.submit(await draft('a@example.com'), {})).outcome,
+    ).toBe('QUEUED');
+  });
+
+  // oracle: internal/service/service_test.go:232-245 (TestGoogleTimeoutBufferAndReservation)
+  it('buffers a Google timeout at the LICENSE stage, keeping the seat', async () => {
+    const { service, draft, request } = await setup({ seats: 1 });
+    const res = await service.submit(await draft('nina.slow@example.com'), {});
+    expect(res).toMatchObject({ outcome: 'BUFFERED', bufferStage: 'LICENSE' });
+    expect(await request(res.requestId)).toMatchObject({ status: 'BUFFERED' });
+    expect((await request(res.requestId)).reserved_at).not.toBeNull();
+    expect((await request(res.requestId)).credentials_at).not.toBeNull();
+    // The single seat is held: a newcomer is queued.
+    expect(
+      (await service.submit(await draft('late.user@example.com'), {})).outcome,
+    ).toBe('QUEUED');
+  });
+
+  it('buffers a credentials timeout (.iamslow) at the CREDENTIALS stage', async () => {
+    const { service, draft } = await setup({ credentials: 'simulated' });
+    expect(
+      await service.submit(await draft('max.iamslow@example.com'), {}),
+    ).toMatchObject({
+      outcome: 'BUFFERED',
+      bufferStage: 'CREDENTIALS',
+    });
+  });
+
+  it('fails after the maximum number of buffered attempts and releases the seat', async () => {
+    const { service, draft, request } = await setup({ seats: 1 });
+    const id = await draft('nina.slow@example.com');
+    for (let i = 0; i < 3; i++) await service.submit(id, {});
+    const last = await service.submit(id, {});
+    expect(last.outcome).toBe('FAILED');
+    expect(await request(id)).toMatchObject({ status: 'FAILED' });
+    expect(
+      (await service.submit(await draft('next.user@example.com'), {})).outcome,
+    ).toBe('ASSIGNED');
+  });
+
+  it('buffers without a seat when the pool lock stays busy', async () => {
+    const { service, draft, request } = await setup();
+    let release!: () => void;
+    const held = new Promise<void>(r => {
+      release = r;
+    });
+    const holder = withAdvisoryLock(db.knex, POOL_LOCK, () => held);
+    await new Promise(r => setTimeout(r, 50));
+    const res = await service.submit(await draft('a@example.com'), {});
+    release();
+    await holder;
+    expect(res).toMatchObject({
+      outcome: 'BUFFERED',
+      bufferStage: 'CREDENTIALS',
+    });
+    expect((await request(res.requestId)).reserved_at).toBeNull();
+  });
+
+  it('gives the last seat to one of two concurrent submits only', async () => {
+    const { service, draft } = await setup({ seats: 1 });
+    const [a, b] = [await draft('a@example.com'), await draft('b@example.com')];
+    const results = await Promise.all([
+      service.submit(a, {}),
+      service.submit(b, {}),
+    ]);
+    const outcomes = results.map(r => r.outcome).sort();
+    // The loser either waited for the lock and found the pool full (QUEUED) or never got the lock (BUFFERED).
+    expect(outcomes[0]).toBe('ASSIGNED');
+    expect(['QUEUED', 'BUFFERED']).toContain(outcomes[1]);
+    expect(
+      await db
+        .knex('license_assignments')
+        .whereNull('ended_at')
+        .count({ n: '*' }),
+    ).toEqual([{ n: '1' }]);
+  });
+
+  // oracle: internal/service/fulfil.go:208-218, shadow_test.go:89 (TestShadowMode)
+  it('in shadow mode ends a new request FAILED, writes nothing to Google, audits the skip, releases the seat', async () => {
+    const { service, procurement, order, groups, draft, request } = await setup(
+      { shadowMode: true },
+    );
+    const res = await service.submit(await draft('jane.doe@example.com'), {
+      actor: 'jane.doe@example.com',
+    });
+    expect(res).toMatchObject({
+      outcome: 'FAILED',
+      message: SHADOW_FAILURE_MESSAGE,
+    });
+    expect(await groups.isMember(GROUP, 'jane.doe@example.com')).toBe(false);
+    expect(await procurement.enumerateLicensedUsers(order.name, 'JOB')).toEqual(
+      [],
+    );
+    expect(await db.knex('license_assignments').count({ n: '*' })).toEqual([
+      { n: '0' },
+    ]);
+    expect((await request(res.requestId)).credentials_at).toBeNull();
+    const audit = await db.knex('gca_audit_log').where({ dry_run: true });
+    expect(audit).toHaveLength(1);
+    expect(audit[0].details_json).toMatchObject({ outcome: 'shadow_skip' });
+    expect(await service.effectiveAvailableSeats(order.name)).toBe(2);
+  });
+
+  it('refuses a request that is not ready to be fulfilled', async () => {
+    const { service, request } = await setup();
+    const [{ id }] = await db
+      .knex('license_requests')
+      .insert({
+        user_email: 'a@example.com',
+        status: 'DIRECTORY_KO',
+        duration_code: '1M',
+      })
+      .returning('id');
+    await expect(service.submit(Number(id), {})).rejects.toThrow(
+      /cannot be fulfilled/,
+    );
+    expect(await request(Number(id))).toMatchObject({ status: 'DIRECTORY_KO' });
+  });
+});
