@@ -627,6 +627,84 @@ describe('MyLicensePage', () => {
     });
   });
 
+  // Review LOT-002 finding 10 (#18 DoD): no second click while an action runs, and the result gets the focus.
+  it('disables every control while an action runs, then moves the focus to its result', async () => {
+    let finish: (v: unknown) => void = () => undefined;
+    const submit = jest.fn(
+      () =>
+        new Promise(res => {
+          finish = res;
+        }),
+    );
+    const a = api(
+      status({
+        request: {
+          id: 5,
+          status: 'DRAFT',
+          createdAt: '2030-03-10T08:00:00Z',
+          durationCode: '1M',
+          answers: {},
+          trainingAck: false,
+          dirReasonCode: null,
+          dirReason: null,
+          dirOutcome: 'OK',
+          dirValidUntil: '2030-03-10T09:30:00Z',
+          escalation: null,
+          failureReason: null,
+        },
+      }),
+      { submit: submit as any },
+    );
+    await render(a);
+    fireEvent.click(screen.getByRole('button', { name: 'Submit my request' }));
+    await waitFor(() =>
+      expect(
+        screen.getByRole('button', { name: 'Submit my request' }),
+      ).toBeDisabled(),
+    );
+    expect(screen.getByRole('button', { name: 'Withdraw' })).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Submit my request' }));
+    expect(submit).toHaveBeenCalledTimes(1);
+    finish({
+      requestId: 5,
+      outcome: 'QUEUED',
+      message: 'You are #2 on the waiting list.',
+    });
+    const notice = await screen.findByText('You are #2 on the waiting list.');
+    await waitFor(() => expect(notice).toHaveFocus());
+    expect(screen.getByRole('button', { name: 'Withdraw' })).toBeEnabled();
+  });
+
+  it('moves the focus to the error of a failed action', async () => {
+    const withdraw = jest.fn(async () => {
+      throw new GcaApiError('CONFLICT', 'Already closed.', 409);
+    });
+    await render(
+      api(
+        status({
+          request: {
+            id: 5,
+            status: 'DRAFT',
+            createdAt: '2030-03-10T08:00:00Z',
+            durationCode: '1M',
+            answers: {},
+            trainingAck: false,
+            dirReasonCode: null,
+            dirReason: null,
+            dirOutcome: 'OK',
+            dirValidUntil: '2030-03-10T09:30:00Z',
+            escalation: null,
+            failureReason: null,
+          },
+        }),
+        { withdraw },
+      ),
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Withdraw' }));
+    const alert = await screen.findByText(/The action failed \(CONFLICT\)/);
+    await waitFor(() => expect(alert).toHaveFocus());
+  });
+
   it('DIRECTORY_KO: escalates with the organizational unit, the project and the justification', async () => {
     const escalate = jest.fn(async () => ({
       requestId: 5,

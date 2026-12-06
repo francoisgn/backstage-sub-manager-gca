@@ -20,7 +20,7 @@ import {
   ShadowModeBadge,
   StatusChip,
 } from '@belayline/backstage-plugin-gcp-core-react';
-import { ReactNode, useCallback, useEffect, useState } from 'react';
+import { ReactNode, useCallback, useEffect, useRef, useState } from 'react';
 import {
   GcaApiError,
   GcaLicenseManagerApi,
@@ -576,6 +576,11 @@ export function MyLicensePage(props: { now?: () => Date }) {
     message: string;
   }>();
   const [busy, setBusy] = useState(false);
+  // The result of an action takes the focus, so a screen reader reads it and the keyboard starts from it (#18).
+  const result = useRef<HTMLParagraphElement>(null);
+  useEffect(() => {
+    if (!busy) result.current?.focus();
+  }, [busy, notice, actionError]);
 
   const load = useCallback(async () => {
     setLoadError(undefined);
@@ -591,6 +596,7 @@ export function MyLicensePage(props: { now?: () => Date }) {
   }, [load]);
 
   const act: Act = run => {
+    if (busy) return;
     setBusy(true);
     setNotice(undefined);
     setActionError(undefined);
@@ -619,14 +625,24 @@ export function MyLicensePage(props: { now?: () => Date }) {
   } else {
     body = (
       <div aria-busy={busy}>
-        {notice ? <p role="status">{notice}</p> : null}
+        {notice ? (
+          <p role="status" tabIndex={-1} ref={result}>
+            {notice}
+          </p>
+        ) : null}
         {actionError ? (
-          <p role="alert">
+          <p role="alert" tabIndex={-1} ref={result}>
             The action failed ({actionError.code}): {actionError.message}
           </p>
         ) : null}
         <StepTracker steps={status.steps} />
-        <Frame status={status} now={now()} act={act} api={api} />
+        {/* Every control is disabled while an action runs: no second click, no other action meanwhile (#18). */}
+        <fieldset
+          disabled={busy}
+          style={{ border: 0, margin: 0, padding: 0, minWidth: 0 }}
+        >
+          <Frame status={status} now={now()} act={act} api={api} />
+        </fieldset>
         {!status.activeLicense && status.previousLicenses.length > 0 ? (
           <table>
             <caption>Previous licenses</caption>
