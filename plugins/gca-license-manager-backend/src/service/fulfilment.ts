@@ -62,7 +62,7 @@ export interface FulfilResult {
   bufferStage?: BufferStage;
   /**
    * First time in the waiting list or the buffer: only then is the user told (review LOT-002 finding 1; oracle:
-   * internal/service/fulfil.go:42-43,231,285 at 1cb8855). A retry that stays where it was sends nothing.
+   * internal/service/fulfil.go:42-43,233,285 at 1cb8855). A retry that stays where it was sends nothing.
    */
   newly?: boolean;
 }

@@ -171,7 +171,7 @@ describeWithDatabase(
     });
 
     // Review LOT-002 finding 1: the user hears once that the request is buffered, once that it is queued
-    // (oracle: internal/service/notify.go:176-191, fulfil.go:231,285 newlyBuffered / newlyQueued at 1cb8855).
+    // (oracle: internal/service/notify.go:176-191, fulfil.go:233,285 newlyBuffered / newlyQueued at 1cb8855).
     it('sends the buffered e-mail once, however many retries keep the request buffered', async () => {
       const t = await setup();
       jest
