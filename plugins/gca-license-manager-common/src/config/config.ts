@@ -5,6 +5,10 @@
  * plugin still starts; a placeholder link in production is fatal (SUITE.md §5). Link rules ported from the oracle
  * (ADR 0003): internal/policy/policy.go:100-134 at 1cb8855.
  */
+import {
+  configBoolean,
+  configNumber,
+} from '@belayline/backstage-plugin-gcp-core-common';
 import { z } from 'zod';
 
 const ROOT = 'gcaLicenseManager';
@@ -62,41 +66,27 @@ const regex = z.string().refine(
   },
   { message: 'not a valid regular expression' },
 );
-/**
- * Backstage substitutes `${ENV_VAR}` as a string: a boolean accepts `true` / `false` (any case, trimmed) and a
- * number a decimal string. Anything else is an issue; a malformed boolean is fatal (review LOT-001 finding 1: a
- * switch such as `shadowMode` must never fall back silently).
- */
-const bool = () =>
-  z.preprocess(v => {
-    if (typeof v !== 'string') return v;
-    const t = v.trim().toLowerCase();
-    if (t === 'true') return true;
-    if (t === 'false') return false;
-    return v;
-  }, z.boolean());
-const num = () =>
-  z.preprocess(
-    v =>
-      typeof v === 'string' && /^\s*-?\d+(\.\d+)?\s*$/.test(v) ? Number(v) : v,
-    z.number(),
-  );
-const days = num().pipe(z.number().int().nonnegative());
-const posInt = () => num().pipe(z.number().int().positive());
+// Strict booleans and numbers from gcp-core (a real value, or exactly "true"/"false" / a plain decimal string, as
+// `${ENV_VAR}` gives; anything else is an issue). A malformed boolean is fatal (review LOT-001 finding 1: a switch
+// such as `shadowMode` never falls back silently).
+// Their input type is `unknown`, so a block default is written `{} as never` (`prefault` parses it).
+const bool = configBoolean;
+const days = (d: number) => configNumber(d, { min: 0, int: true });
+const posInt = (d: number) => configNumber(d, { min: 1, int: true });
 
 const durationSchema = z.object({
   code: z.string().min(1),
   label: z.string().min(1),
-  days: posInt(),
+  days: posInt(0),
 });
 const questionSchema = z.object({
   id: z.string().min(1),
   label: z.string().min(1),
   type: z.enum(['select', 'text', 'textarea']),
-  required: bool().default(false),
+  required: bool(false),
   options: z.array(z.string()).optional(),
-  minLength: days.optional(),
-  maxLength: posInt().optional(),
+  minLength: days(0).optional(),
+  maxLength: posInt(0).optional(),
 });
 
 /** Every key with its default (absent key = default; backward compatible). */
@@ -114,16 +104,16 @@ export type GcaJobName = (typeof GCA_JOB_NAMES)[number];
 // A crontab line of 5 fields (6 with seconds), as the Backstage scheduler takes it.
 const jobSchema = z
   .object({
-    enabled: bool().default(true),
+    enabled: bool(true),
     cron: z
       .string()
       .regex(/^\S+(\s+\S+){4,5}$/, 'not a cron expression of 5 or 6 fields')
       .optional(),
   })
-  .prefault({});
+  .prefault({} as never);
 
 const schema = z.object({
-  shadowMode: bool().default(true),
+  shadowMode: bool(true),
   gcp: z
     .object({
       mode: z.enum(['live', 'simulated']).default('simulated'),
@@ -132,10 +122,10 @@ const schema = z.object({
       offerServices: z.array(z.string().min(1)).default([]),
       orderMatchPattern: regex.default('gemini.*code.*assist'),
       orderIds: z.array(z.string().min(1)).default([]),
-      unitPricePerSeatMonthly: num().pipe(z.number().nonnegative()).default(0),
+      unitPricePerSeatMonthly: configNumber(0, { min: 0 }),
       currency: z.string().default('USD'),
     })
-    .prefault({}),
+    .prefault({} as never),
   policy: z
     .object({
       durations: z
@@ -149,35 +139,35 @@ const schema = z.object({
           { code: '1Y', label: '1 year', days: 365 },
         ]),
       defaultDuration: z.string().default('3M'),
-      renewalWindowDays: days.default(30),
-      unusedDays: posInt().default(7),
-      idleWarningDays: days.default(5),
-      expiryReminderDays: z.array(days).default([30, 7]),
-      escalationTimeoutDays: days.default(15),
-      bufferMaxAttempts: posInt().default(30),
+      renewalWindowDays: days(30),
+      unusedDays: posInt(7),
+      idleWarningDays: days(5),
+      expiryReminderDays: z.array(days(0)).default([30, 7]),
+      escalationTimeoutDays: days(15),
+      bufferMaxAttempts: posInt(30),
       accounts: z
         .object({ externalEmailSuffix: z.string().default('') })
-        .prefault({}),
+        .prefault({} as never),
       eligibility: z
         .object({
           codeLabel: z.string().default('Eligibility code'),
           codePattern: regex.optional(),
           allowedAccountStatuses: z.array(z.string()).default(['ACTIVE']),
           allowedBusinessUnits: z.array(z.string()).default([]),
-          requireTrainingAttestation: bool().default(false),
+          requireTrainingAttestation: bool(false),
         })
-        .prefault({}),
+        .prefault({} as never),
       directoryRecheck: z
         .object({
-          enabled: bool().default(true),
-          maxPerRun: posInt().default(2000),
-          concurrency: posInt().default(4),
-          autoRevokeLeavers: bool().default(false),
+          enabled: bool(true),
+          maxPerRun: posInt(2000),
+          concurrency: posInt(4),
+          autoRevokeLeavers: bool(false),
         })
-        .prefault({}),
+        .prefault({} as never),
       questions: z.array(questionSchema).default([]),
     })
-    .prefault({}),
+    .prefault({} as never),
   jobs: z
     .object(
       Object.fromEntries(GCA_JOB_NAMES.map(n => [n, jobSchema])) as Record<
@@ -185,21 +175,21 @@ const schema = z.object({
         typeof jobSchema
       >,
     )
-    .prefault({}),
+    .prefault({} as never),
   retention: z
     .object({
-      apiCallsDays: posInt().default(10),
-      jobRunsDays: posInt().default(30),
-      notificationsDays: posInt().default(90),
+      apiCallsDays: posInt(10),
+      jobRunsDays: posInt(30),
+      notificationsDays: posInt(90),
     })
-    .prefault({}),
+    .prefault({} as never),
   links: z
     .object(
       Object.fromEntries(
         LINK_KEYS.map(k => [k, z.string().default('')]),
       ) as Record<LinkKey, z.ZodDefault<z.ZodString>>,
     )
-    .prefault({}),
+    .prefault({} as never),
 });
 
 export type GcaConfig = z.output<typeof schema>;

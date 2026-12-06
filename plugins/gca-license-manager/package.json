@@ -46,8 +46,8 @@
     "@backstage/core-plugin-api": "^1.13.0",
     "@backstage/frontend-plugin-api": "^1.0.0",
     "@belayline/backstage-plugin-gca-license-manager-common": "workspace:^",
-    "@belayline/backstage-plugin-gcp-core-common": "git+https://github.com/francoisgn/backstage-gcp-core-specs.git#workspace=@belayline/backstage-plugin-gcp-core-common&commit=1323c07aa39b909720cf90ae2204d2c74d7ff4a3",
-    "@belayline/backstage-plugin-gcp-core-react": "git+https://github.com/francoisgn/backstage-gcp-core-specs.git#workspace=@belayline/backstage-plugin-gcp-core-react&commit=1323c07aa39b909720cf90ae2204d2c74d7ff4a3"
+    "@belayline/backstage-plugin-gcp-core-common": "git+https://github.com/francoisgn/backstage-gcp-core-specs.git#workspace=@belayline/backstage-plugin-gcp-core-common&commit=883d29201ea63ee37084928fb522cbad9881b490",
+    "@belayline/backstage-plugin-gcp-core-react": "git+https://github.com/francoisgn/backstage-gcp-core-specs.git#workspace=@belayline/backstage-plugin-gcp-core-react&commit=883d29201ea63ee37084928fb522cbad9881b490"
   },
   "peerDependencies": {
     "react": "^18.0.0",

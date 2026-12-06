@@ -43,9 +43,9 @@
     "@yarnpkg/core": "4.9.1",
     "@types/react": "^18",
     "@types/react-dom": "^18",
-    "@belayline/backstage-plugin-gcp-core-common": "git+https://github.com/francoisgn/backstage-gcp-core-specs.git#workspace=@belayline/backstage-plugin-gcp-core-common&commit=1323c07aa39b909720cf90ae2204d2c74d7ff4a3",
-    "@belayline/backstage-plugin-gcp-core-node": "git+https://github.com/francoisgn/backstage-gcp-core-specs.git#workspace=@belayline/backstage-plugin-gcp-core-node&commit=1323c07aa39b909720cf90ae2204d2c74d7ff4a3",
-    "@belayline/backstage-plugin-gcp-core-react": "git+https://github.com/francoisgn/backstage-gcp-core-specs.git#workspace=@belayline/backstage-plugin-gcp-core-react&commit=1323c07aa39b909720cf90ae2204d2c74d7ff4a3"
+    "@belayline/backstage-plugin-gcp-core-common": "git+https://github.com/francoisgn/backstage-gcp-core-specs.git#workspace=@belayline/backstage-plugin-gcp-core-common&commit=883d29201ea63ee37084928fb522cbad9881b490",
+    "@belayline/backstage-plugin-gcp-core-node": "git+https://github.com/francoisgn/backstage-gcp-core-specs.git#workspace=@belayline/backstage-plugin-gcp-core-node&commit=883d29201ea63ee37084928fb522cbad9881b490",
+    "@belayline/backstage-plugin-gcp-core-react": "git+https://github.com/francoisgn/backstage-gcp-core-specs.git#workspace=@belayline/backstage-plugin-gcp-core-react&commit=883d29201ea63ee37084928fb522cbad9881b490"
   },
   "prettier": "@backstage/cli/config/prettier",
   "packageManager": "yarn@4.13.0"

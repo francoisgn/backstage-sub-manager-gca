@@ -175,7 +175,6 @@ describe('readGcaConfig booleans and numbers from environment strings', () => {
   it.each([
     ['true', true],
     ['false', false],
-    [' TRUE ', true],
     [false, false],
   ])('reads shadowMode %p as %p', (raw, want) => {
     const r = readGcaConfig({ shadowMode: raw }, { production: true });
@@ -183,7 +182,7 @@ describe('readGcaConfig booleans and numbers from environment strings', () => {
     expect(r.config.shadowMode).toBe(want);
   });
 
-  it.each(['yes', '1', 1, 0, '', 'on'])(
+  it.each(['yes', '1', 1, 0, '', 'on', '${GCA_SHADOW}'])(
     'refuses shadowMode %p: fatal, and shadow mode stays on',
     raw => {
       const r = readGcaConfig({ shadowMode: raw }, { production: false });

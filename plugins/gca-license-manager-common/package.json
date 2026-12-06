@@ -33,6 +33,7 @@
   "sideEffects": false,
   "dependencies": {
     "@backstage/plugin-permission-common": "^0.9.13",
+    "@belayline/backstage-plugin-gcp-core-common": "git+https://github.com/francoisgn/backstage-gcp-core-specs.git#workspace=@belayline/backstage-plugin-gcp-core-common&commit=883d29201ea63ee37084928fb522cbad9881b490",
     "zod": "^4.6.7"
   },
   "devDependencies": {
