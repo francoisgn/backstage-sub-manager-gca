@@ -209,6 +209,9 @@ describeWithDatabase('FulfilmentService (PostgreSQL 16 + simulators)', () => {
     for (let i = 0; i < 3; i++) await service.submit(id, {});
     const last = await service.submit(id, {});
     expect(last.outcome).toBe('FAILED');
+    // Review LOT-002 (smaller observation): nobody is notified yet (#43), the message must not say so.
+    expect(last.message).not.toMatch(/notified/i);
+    expect(last.message).toMatch(/contact an administrator/);
     expect(await request(id)).toMatchObject({ status: 'FAILED' });
     expect(
       (await service.submit(await draft('next.user@example.com'), {})).outcome,

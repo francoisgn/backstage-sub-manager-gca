@@ -585,7 +585,8 @@ export class FulfilmentService {
         outcome: 'FAILED',
         requestId: id,
         message:
-          'The request could not be completed after many retries. Administrators have been notified.',
+          // The oracle says "Administrators have been notified" (fulfil.go:267) but nobody is yet (#43).
+          'The request could not be completed after many retries. Please submit a new request later or contact an administrator.',
       };
     }
     return {
