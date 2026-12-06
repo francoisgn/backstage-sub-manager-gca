@@ -1,0 +1,124 @@
+# Configuration of the GCA license manager (plugin id gca-license-manager), every key annotated.
+# Copy the `gcaLicenseManager` block into your app-config.yaml and replace the placeholders. Public contract: new keys
+# are optional with a default (backward compatible). Spec §10; deviations from it: docs/adr/0005-*.
+# Values: ${VAR} are read from the environment by Backstage; never write a secret in this file.
+gcaLicenseManager:
+  # Shadow mode (SUITE.md §5): every write to Google (license assign / unassign, group add / remove) and every e-mail
+  # announcing a write is logged and audited as `shadow_skip`, not sent. Keep it `true` until the plugin has run
+  # next to your current tool and the numbers match (HOW_TO_INTEGRATE.md › Verify). Absent = false.
+  shadowMode: true
+
+  gcp:
+    # `live`: Cloud Commerce Consumer Procurement API with ADC / Workload Identity (no key file).
+    # `simulated`: deterministic in-memory simulator (local dev, CI; e-mail markers of spec §11.2).
+    mode: simulated
+    # Billing account that holds the Gemini Code Assist orders (format XXXXXX-XXXXXX-XXXXXX), from your environment.
+    billingAccountId: ${GCA_BILLING_ACCOUNT_ID}
+    # Optional project billed for the API quota (header X-Goog-User-Project). Empty = none.
+    quotaProject: ${GCA_QUOTA_PROJECT}
+    # Order detection at runtime (ADR 0004 §5). An order is a GCA order when one of its line item offers is
+    # `services/<service>/standardOffers/<offer>` with <service> in this list. Empty (default) = use orderMatchPattern.
+    offerServices: []
+    # Case-insensitive regular expression on the offers and the display name of an order, used while offerServices
+    # is empty.
+    orderMatchPattern: 'gemini.*code.*assist'
+    # Optional explicit order ids (the last segment of billingAccounts/<id>/orders/<order>) restricting the set.
+    orderIds: []
+    # Optional, for the cost columns of the BI views.
+    unitPricePerSeatMonthly: 0
+    currency: USD
+
+  credentials:
+    # `cloud-identity-groups`: add / remove the user in the target groups (through gcp-core); `none`: you grant
+    # roles/cloudaicompanion.user and roles/serviceusage.serviceUsageConsumer another way; `simulated`.
+    mode: simulated
+    groups:
+      - email: <group-email> # group bound to the two roles on your target projects (templates/terraform/)
+    reconcileMaxChangesPerRun: 200
+
+  directory:
+    # Provided by gcp-core (SUITE.md §4): `catalog` | `http` | `simulated`, or a module through the extension point.
+    mode: simulated
+    timeoutMs: 5000
+    http:
+      baseUrl: https://directory.example.com/api # placeholder: refused at start in production
+      lookupPath: /v1/people/{email}
+      auth:
+        type: oauth2-client-credentials # bearer | header | oauth2-client-credentials | none
+        tokenUrl: https://directory.example.com/oauth/token
+        clientId: ${DIRECTORY_CLIENT_ID}
+        clientSecret: ${DIRECTORY_CLIENT_SECRET}
+      fieldMapping:
+        status: status
+        eligibilityCode: org.code
+        businessUnit: org.businessUnit
+        division: org.division
+        site: location.site
+        country: location.country
+
+  policy:
+    durations:
+      - { code: 7d, label: '7 days', days: 7 }
+      - { code: 1M, label: '1 month', days: 30 }
+      - { code: 3M, label: '3 months', days: 90 }
+      - { code: 6M, label: '6 months', days: 180 }
+      - { code: 1Y, label: '1 year', days: 365 }
+    defaultDuration: 3M
+    renewalWindowDays: 30
+    unusedDays: 7 # no usage for this many days -> removed (UNUSED); admin reservations excepted
+    idleWarningDays: 5
+    expiryReminderDays: [30, 7]
+    escalationTimeoutDays: 15
+    bufferMaxAttempts: 30
+    accounts:
+      externalEmailSuffix: '' # e.g. '.ext' for name.ext@<domain>; empty = no external accounts
+    eligibility:
+      codeLabel: 'Eligibility code'
+      codePattern: '^[A-Za-z0-9]{4,16}$'
+      allowedAccountStatuses: ['ACTIVE']
+      allowedBusinessUnits: [] # empty = every business unit
+      requireTrainingAttestation: true
+    directoryRecheck:
+      enabled: true
+      maxPerRun: 2000
+      concurrency: 4
+      autoRevokeLeavers: false
+    questions:
+      - { id: use_case, label: 'Main use case', type: select, required: true, options: ['Application development', 'Infrastructure as code', 'Data / ML', 'Test automation', 'Other'] }
+      - { id: project, label: 'Target project or product', type: text, required: true, maxLength: 120 }
+      - { id: justification, label: 'Business justification', type: textarea, required: true, minLength: 20, maxLength: 1000 }
+
+  notifications:
+    # Provided by gcp-core: `smtp` | `log` | `backstage-notifications`.
+    mode: log
+    from: <sender-email>
+    events:
+      requestEscalated: true
+      requestApproved: true
+      requestRejected: true
+      licenseAssigned: true
+      queued: true
+      buffered: true
+      idleWarning: true
+      expiryReminder: true
+      removedUnused: true
+      removedExpired: true
+      removedAdmin: true
+      removedSubscription: true
+      licenseReserved: true
+
+  # Links shown in the UI and in e-mails: absolute https URLs; an empty link is hidden. Placeholder domains
+  # (example.com/.org/.net) are refused at start in production (SUITE.md §5).
+  links:
+    userGuide: ''
+    adminGuide: ''
+    training: ''
+    ideSetupGuide: ''
+    usagePolicy: ''
+    help: ''
+    support: ''
+
+  # Who administers (Backstage permission policy decides; these groups feed the admin roster view).
+  roles:
+    adminGroups: ['group:default/<admin-group>']
+    superAdminGroups: ['group:default/<super-admin-group>']

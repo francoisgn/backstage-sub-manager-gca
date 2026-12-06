@@ -1,0 +1,13 @@
+backstage-gca-license-manager (repository backstage-sub-manager-gca)
+Copyright 2026 The backstage-gca-license-manager authors
+
+This product is licensed under the Apache License, Version 2.0 (see LICENSE).
+
+Third-party and vendored material
+- `.harness/` (the vendored Belayline agentic harness: docs, scripts, hooks, templates) is distributed under its own
+  MIT licence, kept unchanged in `.harness/LICENSE`. It is development tooling for this repository and is not part
+  of the plugin packages.
+- Business rules and test scenarios are ported from the Apache-2.0 project gcp-gca-lic-mgmt by the same authors
+  (behavioural oracle, docs/adr/0003-pure-engines-and-behavioural-oracle.md).
+- Gemini Code Assist and Google Cloud are products and trademarks of Google LLC; Backstage is a project of the Cloud
+  Native Computing Foundation. This project is independent and not affiliated with or endorsed by either.

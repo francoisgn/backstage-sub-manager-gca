@@ -1,0 +1,106 @@
+# How to integrate backstage-gca-license-manager into your Backstage
+
+> **Status: skeleton, pre-alpha.** The structure and the checks below are stable; what depends on code not written
+> yet is marked `🚧 Planned`. Nothing in this playbook may be filled in from memory: each lot
+> ([docs/LOTS.md](docs/LOTS.md)) adds its part and cites its sources.
+
+This is a playbook for a **human platform engineer** and for a **coding agent** working on their behalf, in the
+repository of the company that owns the Backstage instance and the Gemini Code Assist (GCA) subscription. Follow the
+phases in order. Each step has the same shape: **Inputs**, **Do**, **Outputs**, **Stop and ask the operator if**.
+
+Rules for the agent, all phases:
+- You are in the **adopter's** repository, not in this one. Write only files the step names, on a branch, in a draft PR.
+- Never write a credential (key, token, client secret) in a file, a PR, a comment or a log. Google access uses the
+  backend's attached identity (ADC / Workload Identity); other secrets come from the company's secret store as
+  environment variables (`${VAR}` in `app-config.yaml`).
+- Never guess a billing account, an order, a group, a project or a permission: read it from the infrastructure, or ask.
+- **Shadow mode first**: the plugin starts with `gcaLicenseManager.shadowMode: true`; it reads Google and writes
+  nothing to Google until the operator switches it off (Phase 6).
+- **Upstream first** (SUITE.md §7): a problem, a missing hook or a hard-coded value is reported upstream (Phase 7)
+  before any local patch; a local patch without an upstream issue is a defect of the integration.
+- Keep a short log of what you found and decided; Phase 7 reports from it.
+
+## Overview
+
+| Phase | Goal | Main output |
+|---|---|---|
+| 0 | Prerequisites are met | A go / no-go from the operator |
+| 1 | Inspect | A written inventory (no files in the repository yet) |
+| 2 | Configure | `gcaLicenseManager` block in `app-config.yaml` (shadow mode on) |
+| 3 | Grant least-privilege IAM | Terraform from `templates/terraform/`, applied by the company's CI |
+| 4 | Wire the packages | Backend and frontend wired (new or legacy frontend system) |
+| 5 | Verify | A checklist, all green or explained |
+| 6 | Leave shadow mode | The plugin becomes the writer, on the operator's decision |
+| 7 | Report upstream | An issue here, if anything general came up |
+
+## Phase 0. Prerequisites
+
+**Do**: confirm with the operator, in writing:
+1. The Backstage instance runs the **New Backend System** on a release compatible with `backstage.json` of this
+   repository, on **PostgreSQL** (SQLite is not supported).
+2. Sign-in resolves users by **e-mail** (the lowercased e-mail is the license key), and the permission framework is
+   enabled with a policy that can grant the `gca.*` permissions to groups.
+3. Who owns the billing account of the GCA orders, the Cloud Identity groups, and the IAM changes.
+4. Which tool assigns licenses today (it stays the only writer while the plugin runs in shadow mode).
+
+**Stop and ask the operator if**: any answer is missing.
+
+## Phase 1. Inspect
+
+Read only. Record a source for each fact (file, command output, or "told by the operator on <date>").
+
+| Item | How to find it | Stop and ask if |
+|---|---|---|
+| Backstage release, backend and frontend systems | `backstage.json`, `packages/backend/src/index.ts` (`createBackend`), `packages/app` (`createApp` of `@backstage/frontend-defaults` or legacy) | the backend still uses the legacy system |
+| Database | `backend.database` in `app-config*.yaml` | not PostgreSQL |
+| Directory source | the catalog `User` entities and their annotations, or an HTTP directory | eligibility attributes (status, code, business unit) are unknown |
+| Billing account and GCA orders | `gcloud billing accounts list`; the operator | several billing accounts hold GCA orders |
+| Target groups and projects | the IaC of the landing zone | no group is bound to `roles/cloudaicompanion.user` |
+| Mail | the company's SMTP relay or Backstage notifications | none is allowed |
+
+## Phase 2. Configure
+
+**Do**: copy the `gcaLicenseManager` block of [`templates/app-config.example.yaml`](templates/app-config.example.yaml)
+into the adopter's `app-config.yaml` (or a production overlay), keep `shadowMode: true`, set `gcp.mode: live`, the
+billing account from an environment variable, the directory and credentials modes, the links (absolute `https`, empty
+= hidden; placeholder domains refuse to start in production). Every key is commented in the template.
+
+**Stop and ask the operator if**: an eligibility rule, a duration list or a link is not known.
+
+## Phase 3. Grant least-privilege IAM
+
+**Do**: copy [`templates/terraform/`](templates/terraform/) into the company's IaC, fill its variables, open the change
+with the CI job of [`templates/ci/github/`](templates/ci/github/) or [`templates/ci/gitlab/`](templates/ci/gitlab/)
+(plan on review, apply from one protected branch, keyless). What each permission is for:
+[docs/iam-permissions.md](docs/iam-permissions.md).
+
+**Stop and ask the operator if**: the backend identity would need more than the listed permissions, or the group
+owners refuse a MANAGER membership for the backend identity.
+
+## Phase 4. Wire the packages
+
+**Do**: add `@belayline/backstage-plugin-gca-license-manager-backend` to `packages/backend` and wire it as in
+[`templates/backend-wiring.ts`](templates/backend-wiring.ts); add `@belayline/backstage-plugin-gca-license-manager` to
+`packages/app` as in [`templates/frontend-wiring.tsx`](templates/frontend-wiring.tsx). Until npm publication the
+packages are consumed from git (SUITE.md §2). `🚧 Planned`: the exact install commands land with the first release.
+
+## Phase 5. Verify
+
+- `GET /api/gca-license-manager/v1/health` answers `200` without credentials.
+- An admin sees the *Shadow mode* badge (`🚧 Planned`, LOT-002).
+- The subscriptions history lists the GCA orders of the billing account, and only them (`🚧 Planned`, LOT-004).
+- The deviations list matches what the current tool shows (`🚧 Planned`, LOT-003).
+
+## Phase 6. Leave shadow mode
+
+**Do**, only on the operator's written decision: stop the previous tool's writes, set `shadowMode: false`, watch the
+next `purge` summary, the open deviations and the buffer.
+
+## Phase 7. Report upstream
+
+**Do**: anything general that was wrong, missing or ambiguous here (a playbook step, a template, a missing extension
+point, a hard-coded value) is reported **before any local patch**: search the existing issues first, then open a bug,
+a feature, or a **Fork change** issue ([AGENTS.md](AGENTS.md) › Working in a fork). Keep it public-safe: no company
+name, billing account, order id, group address, hostname or secret.
+
+**Outputs**: an issue link, or "nothing to report".

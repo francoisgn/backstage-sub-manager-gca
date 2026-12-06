@@ -1,0 +1,49 @@
+{
+  "name": "root",
+  "version": "0.0.0",
+  "private": true,
+  "license": "Apache-2.0",
+  "engines": {
+    "node": "^24.15.0 || ^26.13.0"
+  },
+  "scripts": {
+    "preinstall": "node scripts/check-node-version.cjs",
+    "tsc": "tsc",
+    "lint": "backstage-cli repo lint",
+    "test": "backstage-cli repo test --no-watch",
+    "build": "backstage-cli repo build --all",
+    "check:generated": "node scripts/generated-check.cjs",
+    "clean": "backstage-cli repo clean",
+    "fix": "backstage-cli repo fix",
+    "new": "backstage-cli new"
+  },
+  "backstage": {
+    "cli": {
+      "new": {
+        "globals": {
+          "license": "Apache-2.0"
+        }
+      }
+    }
+  },
+  "workspaces": [
+    "plugins/*"
+  ],
+  "devDependencies": {
+    "@backstage/cli": "^0.36.8",
+    "@backstage/cli-defaults": "^0.1.8",
+    "@jest/environment-jsdom-abstract": "^30.5.0",
+    "@types/jest": "^30.0.0",
+    "jest": "^30.5.0",
+    "jsdom": "^31.0.1",
+    "prettier": "^2.3.2",
+    "typescript": "~5.9.0"
+  },
+  "resolutions": {
+    "@yarnpkg/core": "4.9.1",
+    "@types/react": "^18",
+    "@types/react-dom": "^18"
+  },
+  "prettier": "@backstage/cli/config/prettier",
+  "packageManager": "yarn@4.13.0"
+}

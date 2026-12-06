@@ -1,0 +1,136 @@
+name: CI
+
+# Project checks, in two Linux jobs, `check` and `node` (budget: .harness/docs/CI-BUDGET.md §2, CI-BASELINE.md §5):
+# in each, every step runs even if the previous one failed, so one run gives every finding. `scripts/local-check.sh` replays the same steps locally.
+# Nothing on a draft: it runs on the move to "Ready" (ready_for_review) and on pushes to master.
+# Division of work with harness.yml (do not pay twice): this file runs markdownlint, actionlint, the JSON and README
+# checks and the genericity guard; the `docs` job of harness.yml runs zizmor, links, decisions and job timeouts, the
+# `security` job SAST, SCA and secrets.
+# The `node` job runs the Backstage yarn workspace: install, tsc, lint, test with coverage, build, generated-file checks.
+on:
+  push:
+    branches: [master]
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  # Cancel superseded runs on PRs, never on the protected branch
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions: {}
+
+jobs:
+  check:
+    name: Repository checks
+    if: github.event.pull_request.draft != true
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Markdown (tables, anchors)
+        if: ${{ !cancelled() }}
+        run: npx --yes markdownlint-cli2@0.18.1
+
+      - name: Workflows (actionlint)
+        if: ${{ !cancelled() }}
+        run: docker run --rm -v "$PWD":/repo -w /repo rhysd/actionlint:1.7.7 -color
+
+      - name: JSON validity (settings)
+        if: ${{ !cancelled() }}
+        run: |
+          shopt -s nullglob globstar
+          files=(.github/*.json .harness/config.json plugins/*/package.json)
+          for f in "${files[@]}"; do
+            echo "jq empty $f"
+            jq empty "$f"
+          done
+
+      - name: README meets the harness standard
+        if: ${{ !cancelled() }}
+        run: python3 .harness/scripts/readme-check.py --root .
+
+      - name: Diagrams up to date with their sources
+        if: ${{ !cancelled() }}
+        run: python3 .harness/scripts/diagrams-render.py --check
+
+      # repo.genericity (docs/DECISIONS.md): no company-specific value; allow-list in scripts/
+      - name: Genericity guard
+        if: ${{ !cancelled() }}
+        timeout-minutes: 2
+        run: python3 scripts/genericity-check.py
+
+      - name: Genericity guard tests
+        if: ${{ !cancelled() }}
+        timeout-minutes: 2
+        run: python3 -m unittest discover -s scripts/tests -p 'test_*.py'
+
+  # The Backstage yarn workspace (ADR 0001 of this repository). Same steps and commands as the "Node" step of scripts/local-check.sh.
+  # Node: the range required by the pinned Backstage release (backstage.json, engines in package.json); the Yarn release
+  # is the one committed in .yarn/releases (yarnPath in .yarnrc.yml), no Corepack needed.
+  node:
+    name: Node (install, tsc, lint, test, build)
+    if: github.event.pull_request.draft != true
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    # Database tests run against a real PostgreSQL 16 (SUITE.md §3, ADR 0002); never SQLite.
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      GCA_TEST_DATABASE_URL: postgres://postgres:postgres@localhost:5432/postgres
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          cache: yarn
+
+      - name: Node version (engines)
+        run: node scripts/check-node-version.cjs
+
+      - name: Install
+        run: yarn install --immutable
+
+      - name: Type check
+        if: ${{ !cancelled() }}
+        run: yarn tsc
+
+      - name: Lint
+        if: ${{ !cancelled() }}
+        run: yarn lint
+
+      # Coverage is printed in the log (text table); no threshold yet, no upload, nothing leaves the job.
+      - name: Test (with coverage)
+        if: ${{ !cancelled() }}
+        run: yarn test --coverage
+
+      - name: Build
+        if: ${{ !cancelled() }}
+        run: yarn build
+
+      # Generated-file checks: runs every root script `check:generated:*` (scripts/generated-check.cjs). None is
+      # registered yet (the OpenAPI document of LOT-004 will add one); with none registered it says so and passes.
+      - name: Generated files up to date
+        if: ${{ !cancelled() }}
+        run: yarn check:generated

@@ -1,0 +1,40 @@
+{
+  "name": "@belayline/backstage-plugin-gca-license-manager-node",
+  "version": "0.0.0",
+  "license": "Apache-2.0",
+  "private": true,
+  "description": "Extension points and provider contracts of the GCA license manager backend",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/francoisgn/backstage-sub-manager-gca",
+    "directory": "plugins/gca-license-manager-node"
+  },
+  "main": "src/index.ts",
+  "types": "src/index.ts",
+  "publishConfig": {
+    "access": "public"
+  },
+  "backstage": {
+    "role": "node-library",
+    "pluginId": "gca-license-manager",
+    "pluginPackages": [
+      "@belayline/backstage-plugin-gca-license-manager",
+      "@belayline/backstage-plugin-gca-license-manager-backend",
+      "@belayline/backstage-plugin-gca-license-manager-common",
+      "@belayline/backstage-plugin-gca-license-manager-node"
+    ]
+  },
+  "scripts": {
+    "build": "backstage-cli package build",
+    "lint": "backstage-cli package lint",
+    "test": "backstage-cli package test",
+    "clean": "backstage-cli package clean"
+  },
+  "dependencies": {
+    "@backstage/backend-plugin-api": "^1.12.0",
+    "@belayline/backstage-plugin-gca-license-manager-common": "workspace:^"
+  },
+  "devDependencies": {
+    "@backstage/cli": "^0.36.8"
+  }
+}

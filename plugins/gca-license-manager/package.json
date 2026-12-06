@@ -1,0 +1,62 @@
+{
+  "name": "@belayline/backstage-plugin-gca-license-manager",
+  "version": "0.0.0",
+  "license": "Apache-2.0",
+  "private": true,
+  "description": "Frontend of the GCA license manager (new frontend system, legacy export)",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/francoisgn/backstage-sub-manager-gca",
+    "directory": "plugins/gca-license-manager"
+  },
+  "main": "src/index.ts",
+  "types": "src/index.ts",
+  "publishConfig": {
+    "access": "public"
+  },
+  "backstage": {
+    "role": "frontend-plugin",
+    "pluginId": "gca-license-manager",
+    "pluginPackages": [
+      "@belayline/backstage-plugin-gca-license-manager",
+      "@belayline/backstage-plugin-gca-license-manager-backend",
+      "@belayline/backstage-plugin-gca-license-manager-common",
+      "@belayline/backstage-plugin-gca-license-manager-node"
+    ]
+  },
+  "scripts": {
+    "build": "backstage-cli package build",
+    "lint": "backstage-cli package lint",
+    "test": "backstage-cli package test",
+    "clean": "backstage-cli package clean"
+  },
+  "sideEffects": false,
+  "exports": {
+    ".": "./src/index.ts",
+    "./package.json": "./package.json"
+  },
+  "typesVersions": {
+    "*": {
+      "package.json": [
+        "package.json"
+      ]
+    }
+  },
+  "dependencies": {
+    "@backstage/core-plugin-api": "^1.13.0",
+    "@backstage/frontend-plugin-api": "^1.0.0",
+    "@belayline/backstage-plugin-gca-license-manager-common": "workspace:^"
+  },
+  "peerDependencies": {
+    "react": "^18.0.0",
+    "react-dom": "^18.0.0",
+    "react-router-dom": "^6.30.2 || ^7.18.3"
+  },
+  "devDependencies": {
+    "@backstage/cli": "^0.36.8",
+    "eslint": "^8.57.1",
+    "react": "^18.0.2",
+    "react-dom": "^18.0.2",
+    "react-router-dom": "^7.18.6"
+  }
+}

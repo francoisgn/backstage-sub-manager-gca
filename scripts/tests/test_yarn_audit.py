@@ -1,0 +1,116 @@
+"""Tests of scripts/yarn-audit.sh and of the "exit 75 = INCOMPLETE" rule of scripts/local-check.sh (issue #9).
+
+The registry is never reached: a fake `yarn` first on PATH prints what the real one printed (read on Yarn 4.13.0) for
+a clean audit, for findings and for an unreachable registry. Usage: `python3 -m unittest discover -s scripts/tests`.
+"""
+import os
+import pathlib
+import re
+import stat
+import subprocess
+import tempfile
+import unittest
+
+SCRIPTS = pathlib.Path(__file__).resolve().parents[1]
+AUDIT = SCRIPTS / "yarn-audit.sh"
+LOCAL_CHECK = SCRIPTS / "local-check.sh"
+
+FAKE_YARN = """#!/bin/sh
+printf '%s\\n' "$@" > "$FAKE_ARGS"
+cat "$FAKE_OUT"
+exit "$FAKE_RC"
+"""
+
+CLEAN = "➤ YN0001: No audit suggestions\n"
+FINDINGS = "└─ lodash\n   ├─ Severity: high\n   └─ Issue: prototype pollution\n"
+UNREACHABLE = (
+    "node:internal/process/promises:394\n    triggerUncaughtException(err, true)\n\n"
+    "As [RequestError]: read ECONNRESET\n    at ClientRequest.<anonymous> (yarn.cjs:146:14258) {\n"
+    "  code: 'ECONNRESET',\n"
+)
+# Yarn 4.13.0 catches the error and prints error.stack: no "As [RequestError]", no inspected `code:` line.
+HANDLED = "➤ YN0001: RequestError: read ECONNRESET\n    at ClientRequest.<anonymous> (yarn.cjs:146:14258)\n"
+# An advisory whose text mentions a request must still be a finding.
+ADVISORY_WITH_WORDS = "└─ got\n   ├─ Severity: high\n   └─ Issue: UNIX socket redirect, read the request\n"
+OFFLINE = "➤ YN0001: Error: getaddrinfo ENOTFOUND registry.example.com\n  code: 'ENOTFOUND'\n"
+
+
+class AuditCase(unittest.TestCase):
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.tmp = pathlib.Path(self._tmp.name)
+        fake = self.tmp / "bin" / "yarn"
+        fake.parent.mkdir()
+        fake.write_text(FAKE_YARN, encoding="utf-8")
+        fake.chmod(fake.stat().st_mode | stat.S_IEXEC)
+
+    def tearDown(self):
+        self._tmp.cleanup()
+
+    def run_audit(self, output, rc):
+        (self.tmp / "out.txt").write_text(output, encoding="utf-8")
+        env = dict(os.environ, PATH=f"{self.tmp / 'bin'}:{os.environ['PATH']}", FAKE_OUT=str(self.tmp / "out.txt"),
+                   FAKE_RC=str(rc), FAKE_ARGS=str(self.tmp / "args.txt"))
+        return subprocess.run(["bash", str(AUDIT)], capture_output=True, text=True, env=env, check=False)
+
+    def test_clean_audit_is_ok(self):
+        self.assertEqual(self.run_audit(CLEAN, 0).returncode, 0)
+
+    def test_command_is_the_documented_one(self):
+        self.run_audit(CLEAN, 0)
+        args = (self.tmp / "args.txt").read_text(encoding="utf-8").split()
+        # Yarn: https://yarnpkg.com/cli/npm/audit
+        self.assertEqual(args[:2], ["npm", "audit"])
+        for flag in ("--all", "--recursive", "--environment", "production"):
+            self.assertIn(flag, args)
+        # The Trivy gate's threshold; without it the audit exits 1 today on moderate advisories and deprecations.
+        self.assertEqual(args[args.index("--severity") + 1], "high")
+
+    def test_findings_fail(self):
+        proc = self.run_audit(FINDINGS, 1)
+        self.assertEqual(proc.returncode, 1)
+        self.assertIn("prototype pollution", proc.stdout + proc.stderr)
+
+    def test_unreachable_registry_is_incomplete_not_ok(self):
+        self.assertEqual(self.run_audit(UNREACHABLE, 1).returncode, 75)
+        self.assertEqual(self.run_audit(OFFLINE, 1).returncode, 75)
+
+    def test_handled_request_error_stack_is_incomplete(self):
+        self.assertEqual(self.run_audit(HANDLED, 1).returncode, 75)
+
+    def test_advisory_text_is_still_a_finding(self):
+        self.assertEqual(self.run_audit(ADVISORY_WITH_WORDS, 1).returncode, 1)
+
+    def test_other_failure_is_a_failure(self):
+        self.assertEqual(self.run_audit("some other error\n", 1).returncode, 1)
+
+
+class LocalCheckCase(unittest.TestCase):
+    """Copies local-check.sh into a throwaway git repository whose only step exits with a chosen code."""
+
+    def result(self, code):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            subprocess.run(["git", "init", "-q", str(root)], check=True)
+            text = LOCAL_CHECK.read_text(encoding="utf-8")
+            steps = f"step \"probe\" \"\" \"\" <<'CMD'\nexit {code}\nCMD\n"
+            text = re.sub(r"# >>> steps\n.*?# <<< steps", lambda _: "# >>> steps\n" + steps + "# <<< steps", text, flags=re.S)
+            script = root / "local-check.sh"
+            script.write_text(text, encoding="utf-8")
+            proc = subprocess.run(["bash", str(script)], capture_output=True, text=True, cwd=root, check=False)
+            return proc.returncode, proc.stdout
+
+    def test_exit_0_is_ok(self):
+        self.assertEqual(self.result(0)[0], 0)
+
+    def test_exit_1_is_failed(self):
+        self.assertEqual(self.result(1)[0], 1)
+
+    def test_exit_75_is_incomplete(self):
+        code, out = self.result(75)
+        self.assertEqual(code, 2, out)
+        self.assertIn("Result: INCOMPLETE", out)
+
+
+if __name__ == "__main__":
+    unittest.main()

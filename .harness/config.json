@@ -1,0 +1,63 @@
+{
+  "language": "en",
+  "exclude": [
+    ".claude/agents/compliance-tisax.md",
+    ".claude/agents/compliance-pci.md",
+    ".claude/agents/compliance-hds.md",
+    ".claude/agents/compliance-soc2.md",
+    ".claude/agents/compliance-eu-ai-act.md",
+    ".claude/agents/compliance-nis2.md",
+    ".claude/agents/compliance-gdpr.md",
+    ".claude/agents/compliance-iso27001.md"
+  ],
+  "orchestration": {
+    "memory_issue": null
+  },
+  "protected_branches": [
+    "master"
+  ],
+  "integration_branch": "master",
+  "branch_model": "B",
+  "branch_types": [
+    "lot",
+    "fix",
+    "feat",
+    "chore",
+    "docs"
+  ],
+  "labels": {
+    "model_prefixes": [
+      "difficulty:"
+    ],
+    "size_prefixes": []
+  },
+  "ledger": {
+    "enabled": false,
+    "label": "ledger",
+    "fold_command": ""
+  },
+  "coderabbit": {
+    "agent_requests_review": true
+  },
+  "merge_gate": {
+    "required_labels": [],
+    "security_labels": [
+      "type: security"
+    ],
+    "body_lines": [
+      "issue",
+      "claim",
+      "docs"
+    ]
+  },
+  "compliance": [],
+  "readme": {
+    "badges": true,
+    "image": true,
+    "architecture": "excalidraw",
+    "progress": true,
+    "quickstart": true,
+    "contributing": true
+  },
+  "default_branch_check": false
+}

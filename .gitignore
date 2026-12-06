@@ -1,0 +1,16 @@
+**/.claude/settings.local.json
+__pycache__/
+
+# Yarn (the release in .yarn/releases is committed, see .yarnrc.yml)
+.pnp.*
+.yarn/*
+!.yarn/patches
+!.yarn/plugins
+!.yarn/releases
+!.yarn/sdks
+!.yarn/versions
+node_modules/
+dist
+dist-types
+coverage
+*.tsbuildinfo

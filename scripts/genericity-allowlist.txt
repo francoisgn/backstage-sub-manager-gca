@@ -1,0 +1,27 @@
+# Genericity guard allow-list (scripts/genericity-check.py, docs/DECISIONS.md › repo.genericity).
+# One exception per line: `rule-id  path-glob  exact-text  # reason`. The glob uses fnmatch (`*` also matches `/`);
+# exact-text is the matched text as the check prints it (the host for url-host). Every entry needs a reason, and an
+# entry that matches nothing fails the check (no stale exception). Reviewed like code: a new entry is a decision.
+#
+# Official documentation hosts, cited as sources (AGENTS.md: "cite the official documentation").
+url-host  *  docs.cloud.google.com  # Google Cloud official documentation (current host)
+url-host  *  developers.google.com  # Gemini Code Assist setup guide (official Google documentation), the spec's default IDE link
+url-host  *  backstage.io  # Backstage official documentation
+url-host  *  docs.github.com  # GitHub official documentation
+url-host  *  yarnpkg.com  # Yarn official documentation
+# GitHub: one entry per owner (the text is github.com/<owner>), so no adopter organisation slips in.
+url-host  *  github.com/francoisgn  # this project's upstream, its suite and its Belayline harness (issue forms, badges, links)
+url-host  scripts/genericity-check.py  github.com/google-github-actions  # source of the project_id input format
+# Fixed public identifiers that are product facts, not adopter values (Google API service endpoints).
+url-host  docs/spec/fork-lessons-brief.md  iam.googleapis.com  # IAM principal identifier syntax quoted by the fork-lessons brief (out of scope here)
+url-host  README.md  img.shields.io  # README technology badges (harness README standard)
+url-host  README.md  buymeacoffee.com  # Buy Me a Coffee badge link required by SUITE.md §9
+url-host  .coderabbit.yaml  docs.coderabbit.ai  # CodeRabbit configuration reference cited by its configuration file
+url-host  LICENSE  www.apache.org  # Apache License 2.0, verbatim text
+url-host  CODE_OF_CONDUCT.md  www.contributor-covenant.org  # Contributor Covenant, the code of conduct's source
+email  .github/workflows/harness-sync.yml  41898282+github-actions[bot]@users.noreply.github.com  # the GitHub Actions bot's noreply commit identity (docs.github.com email reference)
+url-host  *  cloud.google.com  # Google Cloud official documentation and API reference (Consumer Procurement, IAM, Cloud Identity)
+url-host  docs/adr/0002-*  www.googleapis.com  # OAuth scope identifier .../auth/cloud-platform, a documented constant
+url-host  templates/ci/gitlab/*  sts.googleapis.com  # Security Token Service endpoint of Workload Identity Federation (documented constant)
+url-host  templates/ci/gitlab/*  iamcredentials.googleapis.com  # IAM Credentials API endpoint for service account impersonation (documented constant)
+url-host  templates/ci/gitlab/*  iam.googleapis.com  # audience prefix of a workload identity provider (documented constant)

@@ -1,0 +1,45 @@
+# GitLab CI job for the IAM template (templates/terraform): plan on merge requests, manual apply on the protected
+# default branch. Keyless: an ID token exchanged through Workload Identity Federation; bind the deployer service
+# account to ONE subject `project_path:<group>/<project>:ref_type:branch:ref:<protected-branch>`, never to the whole
+# project path. Variables: WIF_AUDIENCE, WIF_PROVIDER (full resource name), WIF_SERVICE_ACCOUNT, TERRAFORM_IMAGE
+# (an image you mirror and pin by digest). Credential configuration format:
+# https://cloud.google.com/iam/docs/workload-identity-federation-with-deployment-pipelines (GitLab section).
+gca-iam-plan:
+  image: ${TERRAFORM_IMAGE}
+  id_tokens:
+    GITLAB_OIDC_TOKEN:
+      aud: ${WIF_AUDIENCE}
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+      changes: ['iac/gca-license-manager/**']
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+      changes: ['iac/gca-license-manager/**']
+  script:
+    - cd iac/gca-license-manager
+    - echo "${GITLAB_OIDC_TOKEN}" > .oidc-token
+    - >
+      printf '{"type":"external_account","audience":"//iam.googleapis.com/%s","subject_token_type":"urn:ietf:params:oauth:token-type:jwt","token_url":"https://sts.googleapis.com/v1/token","credential_source":{"file":".oidc-token"},"service_account_impersonation_url":"https://iamcredentials.googleapis.com/v1/projects/-/serviceAccounts/%s:generateAccessToken"}'
+      "${WIF_PROVIDER}" "${WIF_SERVICE_ACCOUNT}" > .adc.json
+    - export GOOGLE_APPLICATION_CREDENTIALS="$PWD/.adc.json"
+    - terraform init -input=false
+    - terraform plan -input=false -out=tfplan
+  artifacts:
+    paths: ['iac/gca-license-manager/tfplan']
+    expire_in: 1 day
+
+gca-iam-apply:
+  extends: gca-iam-plan
+  needs: ['gca-iam-plan']
+  rules:
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+      changes: ['iac/gca-license-manager/**']
+      when: manual
+  script:
+    - cd iac/gca-license-manager
+    - echo "${GITLAB_OIDC_TOKEN}" > .oidc-token
+    - >
+      printf '{"type":"external_account","audience":"//iam.googleapis.com/%s","subject_token_type":"urn:ietf:params:oauth:token-type:jwt","token_url":"https://sts.googleapis.com/v1/token","credential_source":{"file":".oidc-token"},"service_account_impersonation_url":"https://iamcredentials.googleapis.com/v1/projects/-/serviceAccounts/%s:generateAccessToken"}'
+      "${WIF_PROVIDER}" "${WIF_SERVICE_ACCOUNT}" > .adc.json
+    - export GOOGLE_APPLICATION_CREDENTIALS="$PWD/.adc.json"
+    - terraform init -input=false
+    - terraform apply -input=false tfplan

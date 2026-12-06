@@ -1,0 +1,59 @@
+{
+  "name": "@belayline/backstage-plugin-gca-license-manager-backend",
+  "version": "0.0.0",
+  "license": "Apache-2.0",
+  "private": true,
+  "description": "Backend of the GCA license manager (New Backend System)",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/francoisgn/backstage-sub-manager-gca",
+    "directory": "plugins/gca-license-manager-backend"
+  },
+  "main": "src/index.ts",
+  "types": "src/index.ts",
+  "publishConfig": {
+    "access": "public"
+  },
+  "backstage": {
+    "role": "backend-plugin",
+    "pluginId": "gca-license-manager",
+    "pluginPackages": [
+      "@belayline/backstage-plugin-gca-license-manager",
+      "@belayline/backstage-plugin-gca-license-manager-backend",
+      "@belayline/backstage-plugin-gca-license-manager-common",
+      "@belayline/backstage-plugin-gca-license-manager-node"
+    ]
+  },
+  "scripts": {
+    "build": "backstage-cli package build",
+    "lint": "backstage-cli package lint",
+    "test": "backstage-cli package test",
+    "clean": "backstage-cli package clean"
+  },
+  "configSchema": "config.d.ts",
+  "files": [
+    "dist",
+    "config.d.ts",
+    "migrations"
+  ],
+  "dependencies": {
+    "@backstage/backend-plugin-api": "^1.12.0",
+    "@backstage/plugin-permission-common": "^0.9.13",
+    "@backstage/plugin-permission-node": "^0.11.6",
+    "@belayline/backstage-plugin-gca-license-manager-common": "workspace:^",
+    "@belayline/backstage-plugin-gca-license-manager-node": "workspace:^",
+    "express": "^4.22.1",
+    "express-promise-router": "^4.1.0",
+    "knex": "^3.0.0",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@backstage/backend-test-utils": "^1.12.0",
+    "@backstage/cli": "^0.36.8",
+    "@types/express": "^4.17.25",
+    "@types/supertest": "^7.2.1",
+    "pg": "^8.11.3",
+    "supertest": "^7.3.2",
+    "typescript": "~5.9.0"
+  }
+}

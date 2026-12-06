@@ -1,0 +1,38 @@
+name: Fork change
+description: Propose upstream a change you made in your fork (AGENTS.md > Working in a fork)
+title: "Fork change: "
+labels: ["fork-change", "status: needs-triage"]   # type: set at triage
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting back. One issue per intent; search open and closed issues first. Keep it public-safe: no
+        secret, no name of a person, a company or a private project, no project id, hostname or internal URL.
+  - type: textarea
+    id: intent
+    attributes:
+      label: Intent
+      description: What should change in backstage-sub-manager-gca, and why. One or two sentences.
+    validations:
+      required: true
+  - type: textarea
+    id: change
+    attributes:
+      label: What your fork changed
+      description: The files or building blocks touched (plugin, extension point, template, playbook step, doc, script, workflow); a link to the commit if your fork is public, else a short diff excerpt.
+    validations:
+      required: true
+  - type: textarea
+    id: failure
+    attributes:
+      label: The failure it answers
+      description: What went wrong in a real Gemini Code Assist or Backstage setup without the change (no company name).
+    validations:
+      required: true
+  - type: textarea
+    id: off
+    attributes:
+      label: How an adopter would switch it off
+      description: A configuration key, an optional field, a template option. A change that cannot be switched off needs a reason.
+    validations:
+      required: true

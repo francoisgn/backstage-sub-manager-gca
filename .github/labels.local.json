@@ -1,0 +1,9 @@
+[
+  { "name": "area: frontend", "color": "1d76db", "axis": "area", "description": "plugins/gca-license-manager (Backstage frontend plugin)" },
+  { "name": "area: backend", "color": "1d76db", "axis": "area", "description": "plugins/gca-license-manager-backend and -node (New Backend System)" },
+  { "name": "area: common", "color": "1d76db", "axis": "area", "description": "plugins/gca-license-manager-common (contracts, permissions, pure engines)" },
+  { "name": "area: templates", "color": "1d76db", "axis": "area", "description": "templates/ (app-config example, wiring, Terraform IAM, CI jobs)" },
+  { "name": "area: docs", "color": "1d76db", "axis": "area", "description": "HOW_TO_INTEGRATE.md, docs/, README" },
+  { "name": "area: ci", "color": "1d76db", "axis": "area", "description": ".github/workflows, scripts/local-check.sh, dependabot" },
+  { "name": "fork-change", "color": "5319e7", "axis": "tracking", "description": "Change made in a fork, reported upstream for triage and possible backport (AGENTS.md)" }
+]

@@ -1,0 +1,41 @@
+{
+  "name": "@belayline/backstage-plugin-gca-license-manager-common",
+  "version": "0.0.0",
+  "license": "Apache-2.0",
+  "private": true,
+  "description": "Isomorphic contracts, permissions and pure engines of the GCA license manager",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/francoisgn/backstage-sub-manager-gca",
+    "directory": "plugins/gca-license-manager-common"
+  },
+  "main": "src/index.ts",
+  "types": "src/index.ts",
+  "publishConfig": {
+    "access": "public"
+  },
+  "backstage": {
+    "role": "common-library",
+    "pluginId": "gca-license-manager",
+    "pluginPackages": [
+      "@belayline/backstage-plugin-gca-license-manager",
+      "@belayline/backstage-plugin-gca-license-manager-backend",
+      "@belayline/backstage-plugin-gca-license-manager-common",
+      "@belayline/backstage-plugin-gca-license-manager-node"
+    ]
+  },
+  "scripts": {
+    "build": "backstage-cli package build",
+    "lint": "backstage-cli package lint",
+    "test": "backstage-cli package test",
+    "clean": "backstage-cli package clean"
+  },
+  "sideEffects": false,
+  "dependencies": {
+    "@backstage/plugin-permission-common": "^0.9.13",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@backstage/cli": "^0.36.8"
+  }
+}
