@@ -8,7 +8,7 @@ name: Harness
 # Integration branch that is not the default branch: harness-relay.yml on the default branch runs `issue` and `flow`.
 on:
   push:
-    branches: [develop]   # ← the project's default branch
+    branches: [master]   # ← the project's default branch
     paths: [.harness/labels.json, .github/labels.local.json, .github/repo-settings.json]
   issues:
     types: [opened, edited, labeled, unlabeled, reopened, closed]
