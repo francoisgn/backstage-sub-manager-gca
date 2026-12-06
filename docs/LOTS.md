@@ -1,7 +1,7 @@
 # Lot plan
 
 The plan: scope, dependencies, model tier and priority of each lot. One lot = one milestone of the specification
-(spec §11.4) = one epic issue (`type: epic`, title "LOT-number — milestone"), its tasks are sub-issues. This file
+(spec §11.4) = one epic issue (`type: epic`, title "LOT", its number, then the milestone), its tasks are sub-issues. This file
 changes only when the plan changes, **never to record progress**: progress lives in the issues and in the README
 progress block (`.harness/docs/METHODOLOGY.md` §5). Decisions behind the plan: [`docs/adr/`](adr/README.md).
 

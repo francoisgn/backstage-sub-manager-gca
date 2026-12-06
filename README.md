@@ -73,10 +73,10 @@ backstage-gca-license-manager/
 <!-- harness:begin progress -->
 | Lot | Scope | State | Issue / PR |
 |---|---|---|---|
-| LOT-001 | M1 Foundation & domain core: configuration, permissions, extension points, pure engines, migrations, Procurement client + simulator, fulfilment | 🔵 in progress | — |
-| LOT-002 | M2 Self-service UI & lifecycle jobs: wizard, 7 user states, 6 jobs, shadow mode and badge, notifications | ⚪ to do | — |
-| LOT-003 | M3 Admin operations: approvals, Assign / reserve, transfer, allowlist, deviations and back-port, re-date, admin roster, audit | ⚪ to do | — |
-| LOT-004 | M4 BI, reporting & hardening: KPIs, inventory, subscriptions history, jobs panel, importer, BigQuery usage, OpenAPI | ⚪ to do | — |
+| LOT-001 | M1 Foundation & domain core: configuration, permissions, extension points, pure engines, migrations, Procurement client + simulator, fulfilment | 🔵 in progress | [#1](https://github.com/francoisgn/backstage-sub-manager-gca/issues/1) |
+| LOT-002 | M2 Self-service UI & lifecycle jobs: wizard, 7 user states, 6 jobs, shadow mode and badge, notifications | ⚪ to do | [#2](https://github.com/francoisgn/backstage-sub-manager-gca/issues/2) |
+| LOT-003 | M3 Admin operations: approvals, Assign / reserve, transfer, allowlist, deviations and back-port, re-date, admin roster, audit | ⚪ to do | [#3](https://github.com/francoisgn/backstage-sub-manager-gca/issues/3) |
+| LOT-004 | M4 BI, reporting & hardening: KPIs, inventory, subscriptions history, jobs panel, importer, BigQuery usage, OpenAPI | ⚪ to do | [#4](https://github.com/francoisgn/backstage-sub-manager-gca/issues/4) |
 <!-- harness:end progress -->
 
 States: ⚪ to do · 🔵 in progress · 🟠 in review · 🔴 blocked · 🟢 shipped.
