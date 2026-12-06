@@ -4,8 +4,13 @@
  * backend computes the steps and the state, the page holds no rule. A backend error shows its code and a retry.
  */
 import { useApi } from '@backstage/core-plugin-api';
+import {
+  ESCALATION_REASON_MAX,
+  ESCALATION_REASON_MIN,
+} from '@belayline/backstage-plugin-gca-license-manager-common';
 import type {
   EndReason,
+  FormQuestion,
   MeStatus,
   RequestResult,
   Step,
@@ -196,6 +201,166 @@ function ActiveFrame(props: {
   );
 }
 
+/** One configured question of step 4; the backend validates the answers. */
+function Question(props: {
+  q: FormQuestion;
+  value: string;
+  onChange: (v: string) => void;
+}) {
+  const { q, value, onChange } = props;
+  const id = `gca-q-${q.id}`;
+  const common = {
+    id,
+    value,
+    required: q.required,
+    minLength: q.minLength,
+    maxLength: q.maxLength,
+  };
+  let field: ReactNode;
+  if (q.type === 'select') {
+    field = (
+      <select
+        id={id}
+        value={value}
+        required={q.required}
+        onChange={e => onChange(e.target.value)}
+      >
+        <option value="">—</option>
+        {(q.options ?? []).map(o => (
+          <option key={o} value={o}>
+            {o}
+          </option>
+        ))}
+      </select>
+    );
+  } else if (q.type === 'textarea') {
+    field = <textarea {...common} onChange={e => onChange(e.target.value)} />;
+  } else {
+    field = (
+      <input type="text" {...common} onChange={e => onChange(e.target.value)} />
+    );
+  }
+  return (
+    <div>
+      <label htmlFor={id}>{q.label}</label> {field}
+    </div>
+  );
+}
+
+/** Steps 1-5 of spec §4.2: identity, training, duration, usage details, then the directory check. */
+function RequestWizard(props: { status: MeStatus; act: Act; api: Actions }) {
+  const { status: s, act, api } = props;
+  const [trainingAck, setTrainingAck] = useState(false);
+  const [duration, setDuration] = useState(s.form.defaultDuration);
+  const [answers, setAnswers] = useState<Record<string, string>>({});
+  const blocked = s.form.trainingRequired && !trainingAck;
+  return (
+    <form
+      aria-label="New license request"
+      onSubmit={e => {
+        e.preventDefault();
+        const filled = Object.fromEntries(
+          Object.entries(answers).filter(([, v]) => v !== ''),
+        );
+        act(() =>
+          api.createRequest({ trainingAck, duration, answers: filled }),
+        );
+      }}
+    >
+      <p>Signed in as {s.email}</p>
+      {s.form.trainingRequired ? (
+        <fieldset>
+          <legend>Training</legend>
+          <Links links={s.links} keys={['training']} />
+          <input
+            id="gca-training"
+            type="checkbox"
+            checked={trainingAck}
+            onChange={e => setTrainingAck(e.target.checked)}
+          />{' '}
+          <label htmlFor="gca-training">
+            I completed the required training
+          </label>
+        </fieldset>
+      ) : null}
+      <div>
+        <label htmlFor="gca-duration">License duration</label>{' '}
+        <select
+          id="gca-duration"
+          value={duration}
+          onChange={e => setDuration(e.target.value)}
+        >
+          {s.form.durations.map(d => (
+            <option key={d.code} value={d.code}>
+              {d.label}
+            </option>
+          ))}
+        </select>
+      </div>
+      {s.form.questions.map(q => (
+        <Question
+          key={q.id}
+          q={q}
+          value={answers[q.id] ?? ''}
+          onChange={v => setAnswers(a => ({ ...a, [q.id]: v }))}
+        />
+      ))}
+      <button type="submit" disabled={blocked}>
+        Check my eligibility
+      </button>
+    </form>
+  );
+}
+
+/** The justification form of the Directory KO state (spec §4.3). */
+function EscalationForm(props: { requestId: number; act: Act; api: Actions }) {
+  const [orgUnit, setOrgUnit] = useState('');
+  const [project, setProject] = useState('');
+  const [reason, setReason] = useState('');
+  return (
+    <form
+      aria-label="Escalate to an administrator"
+      onSubmit={e => {
+        e.preventDefault();
+        props.act(() =>
+          props.api.escalate(props.requestId, { orgUnit, project, reason }),
+        );
+      }}
+    >
+      <div>
+        <label htmlFor="gca-esc-org">Organizational unit</label>{' '}
+        <input
+          id="gca-esc-org"
+          required
+          value={orgUnit}
+          onChange={e => setOrgUnit(e.target.value)}
+        />
+      </div>
+      <div>
+        <label htmlFor="gca-esc-project">Project</label>{' '}
+        <input
+          id="gca-esc-project"
+          required
+          value={project}
+          onChange={e => setProject(e.target.value)}
+        />
+      </div>
+      <div>
+        <label htmlFor="gca-esc-reason">Justification</label>{' '}
+        <textarea
+          id="gca-esc-reason"
+          required
+          minLength={ESCALATION_REASON_MIN}
+          maxLength={ESCALATION_REASON_MAX}
+          value={reason}
+          onChange={e => setReason(e.target.value)}
+        />
+      </div>
+      <button type="submit">Escalate</button>
+    </form>
+  );
+}
+
 function Frame(props: { status: MeStatus; now: Date; act: Act; api: Actions }) {
   const { status: s, act, api } = props;
   switch (s.state) {
@@ -307,6 +472,7 @@ function Frame(props: { status: MeStatus; now: Date; act: Act; api: Actions }) {
               <p>
                 Reason code: <code>{s.request.dirReasonCode}</code>
               </p>
+              <EscalationForm requestId={s.request.id} act={act} api={api} />
               <button
                 type="button"
                 onClick={() => act(() => api.withdraw(s.request!.id))}
@@ -328,12 +494,31 @@ function Frame(props: { status: MeStatus; now: Date; act: Act; api: Actions }) {
             </p>
           ) : null}
           {s.lastFailure ? <p>{s.lastFailure}</p> : null}
+          {s.request?.status === 'DRAFT' ? (
+            <>
+              <p>The directory validated your request: you can submit it.</p>
+              <button
+                type="button"
+                onClick={() => act(() => api.submit(s.request!.id))}
+              >
+                Submit my request
+              </button>{' '}
+              <button
+                type="button"
+                onClick={() => act(() => api.withdraw(s.request!.id))}
+              >
+                Withdraw
+              </button>
+            </>
+          ) : (
+            <RequestWizard status={s} act={act} api={api} />
+          )}
         </section>
       );
   }
 }
 
-type Actions = Pick<GcaLicenseManagerApi, 'withdraw' | 'leaveQueue' | 'renew'>;
+type Actions = Omit<GcaLicenseManagerApi, 'getStatus'>;
 
 /** @public */
 export function MyLicensePage(props: { now?: () => Date }) {

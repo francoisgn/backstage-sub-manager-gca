@@ -80,6 +80,9 @@ function api(
     withdraw: jest.fn(),
     leaveQueue: jest.fn(),
     renew: jest.fn(),
+    createRequest: jest.fn(),
+    submit: jest.fn(),
+    escalate: jest.fn(),
     ...more,
   } as any;
 }
@@ -406,5 +409,179 @@ describe('MyLicensePage', () => {
     a.getStatus.mockResolvedValueOnce(status());
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
     await screen.findByText('7 / 10 seats assigned');
+  });
+
+  describe('the request wizard (New request)', () => {
+    const result = (outcome: string, message: string) =>
+      jest.fn(async () => ({ requestId: 5, outcome, message } as any));
+
+    it('asks for the training, the duration and the usage details, then runs the directory check', async () => {
+      const createRequest = result(
+        'DRAFT',
+        'The directory validated your request: you can submit it.',
+      );
+      const a = api(
+        status({
+          links: { training: 'https://learn.example.com/gca' },
+          form: {
+            ...status().form,
+            trainingRequired: true,
+            questions: [
+              {
+                id: 'project',
+                label: 'Project',
+                type: 'text',
+                required: true,
+                maxLength: 80,
+              },
+              {
+                id: 'ide',
+                label: 'IDE',
+                type: 'select',
+                required: false,
+                options: ['VS Code', 'IntelliJ'],
+              },
+            ],
+          },
+        }),
+        { createRequest },
+      );
+      await render(a);
+      expect(
+        screen.getByText('Signed in as jane.doe@example.com'),
+      ).toBeInTheDocument();
+      expect(screen.getByRole('link', { name: 'Training' })).toHaveAttribute(
+        'href',
+        'https://learn.example.com/gca',
+      );
+      const check = screen.getByRole('button', {
+        name: 'Check my eligibility',
+      });
+      // The training blocks the request until it is confirmed (spec §4.2, step 2).
+      expect(check).toBeDisabled();
+      fireEvent.click(
+        screen.getByLabelText('I completed the required training'),
+      );
+      fireEvent.change(screen.getByLabelText('License duration'), {
+        target: { value: '3M' },
+      });
+      fireEvent.change(screen.getByLabelText('Project'), {
+        target: { value: 'Billing revamp' },
+      });
+      fireEvent.change(screen.getByLabelText('IDE'), {
+        target: { value: 'IntelliJ' },
+      });
+      expect(screen.getByLabelText('Project')).toBeRequired();
+      fireEvent.click(check);
+      await screen.findByText(
+        'The directory validated your request: you can submit it.',
+      );
+      expect(createRequest).toHaveBeenCalledWith({
+        trainingAck: true,
+        duration: '3M',
+        answers: { project: 'Billing revamp', ide: 'IntelliJ' },
+      });
+      expect(a.getStatus).toHaveBeenCalledTimes(2);
+    });
+
+    it('shows the error code the backend returns for a refused request', async () => {
+      const createRequest = jest.fn(async () => {
+        throw new GcaApiError(
+          'INVALID_REQUEST',
+          'Project: an answer is required.',
+          400,
+        );
+      });
+      await render(api(status(), { createRequest }));
+      fireEvent.click(
+        screen.getByRole('button', { name: 'Check my eligibility' }),
+      );
+      expect(await screen.findByRole('alert')).toHaveTextContent(
+        'INVALID_REQUEST',
+      );
+    });
+
+    it('submits a request the directory validated, or withdraws it', async () => {
+      const submit = result('QUEUED', 'You are #2 on the waiting list.');
+      const a = api(
+        status({
+          request: {
+            id: 5,
+            status: 'DRAFT',
+            createdAt: '2030-03-10T08:00:00Z',
+            durationCode: '1M',
+            answers: {},
+            trainingAck: false,
+            dirReasonCode: null,
+            dirReason: null,
+            escalation: null,
+            failureReason: null,
+          },
+        }),
+        { submit },
+      );
+      await render(a);
+      expect(
+        screen.queryByRole('button', { name: 'Check my eligibility' }),
+      ).not.toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Withdraw' })).toBeEnabled();
+      fireEvent.click(
+        screen.getByRole('button', { name: 'Submit my request' }),
+      );
+      await screen.findByText('You are #2 on the waiting list.');
+      expect(submit).toHaveBeenCalledWith(5);
+    });
+  });
+
+  it('DIRECTORY_KO: escalates with the organizational unit, the project and the justification', async () => {
+    const escalate = jest.fn(async () => ({
+      requestId: 5,
+      outcome: 'PENDING_ADMIN' as const,
+      message: 'Sent to the administrators.',
+    }));
+    await render(
+      api(
+        status({
+          state: 'DIRECTORY_KO',
+          request: {
+            ...{
+              id: 5,
+              status: 'DRAFT',
+              createdAt: '2030-03-10T08:00:00Z',
+              durationCode: '1M',
+              answers: {},
+              trainingAck: false,
+              dirReasonCode: null,
+              dirReason: null,
+              escalation: null,
+              failureReason: null,
+            },
+            status: 'DIRECTORY_KO',
+            dirReasonCode: 'CODE_NOT_ALLOWED',
+            dirReason: 'Your job code is not in the allowlist.',
+          },
+        }),
+        { escalate },
+      ),
+    );
+    fireEvent.change(screen.getByLabelText('Organizational unit'), {
+      target: { value: 'Platform' },
+    });
+    fireEvent.change(screen.getByLabelText('Project'), {
+      target: { value: 'Billing revamp' },
+    });
+    const reason = screen.getByLabelText('Justification');
+    expect(reason).toHaveAttribute('minLength', '10');
+    expect(reason).toHaveAttribute('maxLength', '1000');
+    fireEvent.change(reason, {
+      target: { value: 'I maintain the billing services.' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Escalate' }));
+    await screen.findByText('Sent to the administrators.');
+    expect(escalate).toHaveBeenCalledWith(5, {
+      orgUnit: 'Platform',
+      project: 'Billing revamp',
+      reason: 'I maintain the billing services.',
+    });
   });
 });

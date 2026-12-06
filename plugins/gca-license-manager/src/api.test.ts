@@ -50,6 +50,33 @@ describe('GcaLicenseManagerClient', () => {
     });
   });
 
+  it('sends the request steps to their routes', async () => {
+    const { c, fetch } = client(async () =>
+      json(200, { requestId: 4, outcome: 'DRAFT', message: '' }),
+    );
+    await c.createRequest({ trainingAck: true, duration: '1M', answers: {} });
+    await c.submit(4);
+    await c.escalate(4, {
+      orgUnit: 'Platform',
+      project: 'Billing',
+      reason: 'I maintain it.',
+    });
+    expect(fetch.mock.calls.map(([url, init]) => [url, init?.method])).toEqual([
+      ['http://backstage.test/api/gca-license-manager/v1/me/requests', 'POST'],
+      [
+        'http://backstage.test/api/gca-license-manager/v1/me/requests/4/submit',
+        'POST',
+      ],
+      [
+        'http://backstage.test/api/gca-license-manager/v1/me/requests/4/escalate',
+        'POST',
+      ],
+    ]);
+    expect(fetch.mock.calls[0][1]?.body).toBe(
+      JSON.stringify({ trainingAck: true, duration: '1M', answers: {} }),
+    );
+  });
+
   it('surfaces the error code of the envelope, or the HTTP status', async () => {
     const { c } = client(async () =>
       json(409, { error: { code: 'CONFLICT', message: 'Already open' } }),

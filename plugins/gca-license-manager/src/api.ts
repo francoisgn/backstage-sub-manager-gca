@@ -9,6 +9,8 @@ import {
   FetchApi,
 } from '@backstage/core-plugin-api';
 import {
+  DirectoryCheckBody,
+  EscalateBody,
   GCA_LICENSE_MANAGER_PLUGIN_ID,
   MeStatus,
   RenewBody,
@@ -18,6 +20,10 @@ import {
 /** @public */
 export interface GcaLicenseManagerApi {
   getStatus(): Promise<MeStatus>;
+  /** Steps 1-4 of the wizard, then the directory check (step 5). */
+  createRequest(body: DirectoryCheckBody): Promise<RequestResult>;
+  submit(requestId: number): Promise<RequestResult>;
+  escalate(requestId: number, body: EscalateBody): Promise<RequestResult>;
   withdraw(requestId: number): Promise<RequestResult>;
   leaveQueue(): Promise<RequestResult>;
   renew(body: RenewBody): Promise<RequestResult>;
@@ -53,6 +59,20 @@ export class GcaLicenseManagerClient implements GcaLicenseManagerApi {
     return this.call('/v1/me/status');
   }
 
+  createRequest(body: DirectoryCheckBody): Promise<RequestResult> {
+    return this.post('/v1/me/requests', body);
+  }
+
+  submit(requestId: number): Promise<RequestResult> {
+    return this.call(`/v1/me/requests/${requestId}/submit`, {
+      method: 'POST',
+    });
+  }
+
+  escalate(requestId: number, body: EscalateBody): Promise<RequestResult> {
+    return this.post(`/v1/me/requests/${requestId}/escalate`, body);
+  }
+
   withdraw(requestId: number): Promise<RequestResult> {
     return this.call(`/v1/me/requests/${requestId}/withdraw`, {
       method: 'POST',
@@ -64,7 +84,11 @@ export class GcaLicenseManagerClient implements GcaLicenseManagerApi {
   }
 
   renew(body: RenewBody): Promise<RequestResult> {
-    return this.call('/v1/me/renew', {
+    return this.post('/v1/me/renew', body);
+  }
+
+  private post<T>(path: string, body: unknown): Promise<T> {
+    return this.call(path, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify(body),
