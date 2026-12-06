@@ -13,8 +13,8 @@ const FIELD_MAX = 120;
 const COMMENT_MAX = 2000;
 
 const LINE_BREAKS = new RegExp('\\r\\n|\\r|\\u2028|\\u2029', 'g');
-// eslint-disable-next-line no-control-regex
 const CONTROLS = new RegExp(
+  // eslint-disable-next-line no-control-regex
   '[\\u0000-\\u0008\\u000B-\\u001F\\u007F-\\u009F\\uFFFD]',
   'g',
 );
