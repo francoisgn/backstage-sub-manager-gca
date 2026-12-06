@@ -5,6 +5,7 @@ import {
   gcaExternalGrantsSourceExtensionPoint,
 } from '@belayline/backstage-plugin-gca-license-manager-node';
 import { gcaLicenseManagerPlugin } from './plugin';
+import { noDatabase } from './__testUtils__/testFeatures';
 
 const rule = (id: string, order: number) => ({
   id,
@@ -42,6 +43,7 @@ describe('extension points', () => {
     await startTestBackend({
       features: [
         gcaLicenseManagerPlugin,
+        noDatabase(),
         logger.factory,
         testModule('rules', ext => {
           ext.rules.addRule(rule('lms', 20));
@@ -59,6 +61,7 @@ describe('extension points', () => {
       startTestBackend({
         features: [
           gcaLicenseManagerPlugin,
+          noDatabase(),
           testModule('a', ext => ext.grants.setSource({ ...source, id: 'a' })),
           testModule('b', ext => ext.grants.setSource({ ...source, id: 'b' })),
         ],

@@ -1,11 +1,12 @@
 import { mockServices, startTestBackend } from '@backstage/backend-test-utils';
 import request from 'supertest';
 import { gcaLicenseManagerPlugin } from './plugin';
+import { noDatabase } from './__testUtils__/testFeatures';
 
 describe('gcaLicenseManagerPlugin', () => {
   it('registers under the id gca-license-manager and answers GET /v1/health without credentials', async () => {
     const { server } = await startTestBackend({
-      features: [gcaLicenseManagerPlugin],
+      features: [gcaLicenseManagerPlugin, noDatabase()],
     });
 
     const res = await request(server).get('/api/gca-license-manager/v1/health');
@@ -18,7 +19,7 @@ describe('gcaLicenseManagerPlugin', () => {
 describe('gcaLicenseManagerPlugin permissions', () => {
   it('registers the permissions of spec §3.4 in the permission metadata', async () => {
     const { server } = await startTestBackend({
-      features: [gcaLicenseManagerPlugin],
+      features: [gcaLicenseManagerPlugin, noDatabase()],
     });
 
     const res = await request(server).get(
@@ -47,6 +48,7 @@ describe('gcaLicenseManagerPlugin configuration', () => {
       startTestBackend({
         features: [
           gcaLicenseManagerPlugin,
+          noDatabase(),
           mockServices.rootConfig.factory({
             data: {
               gcaLicenseManager: {
@@ -64,6 +66,7 @@ describe('gcaLicenseManagerPlugin configuration', () => {
     const { server } = await startTestBackend({
       features: [
         gcaLicenseManagerPlugin,
+        noDatabase(),
         logger.factory,
         mockServices.rootConfig.factory({
           data: { gcaLicenseManager: { gcp: { mode: 'secret-value' } } },

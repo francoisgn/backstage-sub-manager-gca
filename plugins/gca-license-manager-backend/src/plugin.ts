@@ -18,6 +18,7 @@ import {
   gcaUsageProviderExtensionPoint,
 } from '@belayline/backstage-plugin-gca-license-manager-node';
 import Router from 'express-promise-router';
+import { applyMigrations } from './database/migrations';
 import { GcaExtensions } from './extensions';
 
 /**
@@ -63,8 +64,15 @@ export const gcaLicenseManagerPlugin = createBackendPlugin({
         logger: coreServices.logger,
         permissionsRegistry: coreServices.permissionsRegistry,
         config: coreServices.rootConfig,
+        database: coreServices.database,
       },
-      async init({ httpRouter, logger, permissionsRegistry, config }) {
+      async init({
+        httpRouter,
+        logger,
+        permissionsRegistry,
+        config,
+        database,
+      }) {
         const settings = readGcaConfig(
           config.getOptional(GCA_LICENSE_MANAGER_CONFIG_ROOT),
           {
@@ -81,6 +89,16 @@ export const gcaLicenseManagerPlugin = createBackendPlugin({
               .map(i => i.path)
               .join(', ')}`,
           );
+        }
+        if (!database.migrations?.skip) {
+          const knex = await database.getClient();
+          // SUITE.md §3: PostgreSQL 16; SQLite is never a target (partial indexes, triggers, TIMESTAMPTZ).
+          if (knex.client.dialect !== 'postgresql') {
+            throw new Error(
+              `gca-license-manager needs PostgreSQL, not ${knex.client.dialect}`,
+            );
+          }
+          await applyMigrations(knex);
         }
         if (settings.config.shadowMode) {
           logger.info(
