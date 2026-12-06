@@ -9,6 +9,12 @@
  * whole run. At most `maxConcurrent` jobs run at once in a process; the others wait their turn. Without that bound,
  * as many jobs as pool connections starting together (the scheduler at start) left none for their own queries and
  * every one of them waited forever. A second run of a job already running in the process is skipped at once.
+ *
+ * That transaction stays idle while the job works on other connections. A database or role that sets
+ * `idle_in_transaction_session_timeout` shorter than a run ends it, and the lock with it: another replica may then
+ * run the same job at once (review LOT-002 finding 6). The runner warns at start (`checkLockSettings`) and records
+ * such a run FAILED with "lock was lost" instead of OK. Give the plugin's role `idle_in_transaction_session_timeout
+ * = 0` (HOW_TO_INTEGRATE.md, database step).
  */
 import type { LoggerService } from '@backstage/backend-plugin-api';
 import { withAdvisoryLock } from '@belayline/backstage-plugin-gcp-core-node';
@@ -110,6 +116,19 @@ export class JobRunner {
     return this.jobs.has(name);
   }
 
+  /** Warns when the database ends idle transactions: the job locks would not hold for a long run. */
+  async checkLockSettings(): Promise<void> {
+    const { rows } = await this.knex.raw(
+      "select current_setting('idle_in_transaction_session_timeout') as v",
+    );
+    const v = String(rows[0]?.v ?? '0');
+    if (v !== '0')
+      this.logger.warn(
+        `the database sets idle_in_transaction_session_timeout = ${v}: a job running longer loses its lock and may ` +
+          'run twice at once across replicas; set it to 0 for the plugin role (HOW_TO_INTEGRATE.md)',
+      );
+  }
+
   async run(
     name: string,
     opts: { trigger: JobTrigger; actor?: string },
@@ -141,10 +160,10 @@ export class JobRunner {
     opts: { trigger: JobTrigger; actor?: string },
     base: Record<string, unknown>,
   ): Promise<JobRunResult> {
-    const lock = await withAdvisoryLock(
-      this.knex,
-      jobLockName(name),
-      async () => {
+    let ran: JobRunResult | undefined;
+    let lock;
+    try {
+      lock = await withAdvisoryLock(this.knex, jobLockName(name), async () => {
         const [row] = await this.knex('job_runs')
           .insert({ ...base, status: 'RUNNING' })
           .returning('id');
@@ -180,9 +199,24 @@ export class JobRunner {
             Date.now() - started
           } ms)`,
         );
+        ran = result;
         return result;
-      },
-    );
+      });
+    } catch (e) {
+      // The job ran but its lock transaction could not end: the lock was gone before the run finished.
+      if (!ran) throw e;
+      const error = `job lock was lost before the run ended (${
+        e instanceof Error ? e.message : String(e)
+      }); another run may have overlapped: check idle_in_transaction_session_timeout`.slice(
+        0,
+        MAX_ERROR_LENGTH,
+      );
+      this.logger.error(`job ${name}: ${error}`);
+      await this.knex('job_runs')
+        .where({ id: ran.runId })
+        .update({ status: 'FAILED', error });
+      return { ...ran, status: 'FAILED', error };
+    }
     if (lock.acquired) return lock.result;
     return this.recordSkipped(name, base);
   }

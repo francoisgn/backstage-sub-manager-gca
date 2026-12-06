@@ -1,4 +1,5 @@
 import { mockServices } from '@backstage/backend-test-utils';
+import knexFactory from 'knex';
 import { withAdvisoryLock } from '@belayline/backstage-plugin-gcp-core-node';
 import {
   createTestDatabase,
@@ -127,6 +128,67 @@ describeWithDatabase('JobRunner (PostgreSQL 16)', () => {
       res = await r.run('queue', { trigger: 'SCHEDULER' });
     });
     expect(res?.status).toBe('OK');
+  });
+
+  // Review LOT-002 finding 6: the job lock is a transaction left idle while the job runs; a database
+  // idle_in_transaction_session_timeout ends it, and with it the lock. The runner warns at start and reports the run.
+  describe('a lock transaction ended by the database', () => {
+    async function withTimeout(ms: number) {
+      const connection = (db.knex.client as any).config.connection;
+      const knex = knexFactory({
+        client: 'pg',
+        connection,
+        pool: {
+          min: 0,
+          max: 4,
+          afterCreate: (conn: any, done: (e: unknown, c: unknown) => void) =>
+            conn.query(
+              `SET idle_in_transaction_session_timeout = '${ms}ms'`,
+              (e: unknown) => done(e, conn),
+            ),
+        },
+      });
+      return knex;
+    }
+
+    it('warns at start when the database ends idle transactions, says nothing when it does not', async () => {
+      const short = await withTimeout(300);
+      try {
+        const logger = mockServices.logger.mock();
+        await new JobRunner({ knex: short, logger }).checkLockSettings();
+        expect(logger.warn).toHaveBeenCalledWith(
+          expect.stringContaining('idle_in_transaction_session_timeout'),
+        );
+      } finally {
+        await short.destroy();
+      }
+      const logger = mockServices.logger.mock();
+      await new JobRunner({ knex: db.knex, logger }).checkLockSettings();
+      expect(logger.warn).not.toHaveBeenCalled();
+    });
+
+    it('records the run FAILED with the lost lock instead of OK, and does not throw', async () => {
+      const short = await withTimeout(300);
+      try {
+        const r = new JobRunner({
+          knex: short,
+          logger: mockServices.logger.mock(),
+        });
+        r.register('purge', async () => {
+          await new Promise(res => setTimeout(res, 1200));
+          return { expired: 1 };
+        });
+        const res = await r.run('purge', { trigger: 'SCHEDULER' });
+        expect(res).toMatchObject({ job: 'purge', status: 'FAILED' });
+        expect(res.error).toMatch(/lock was lost/);
+        const [row] = await db.knex('job_runs').select();
+        expect(row).toMatchObject({ status: 'FAILED' });
+        expect(row.error).toMatch(/lock was lost/);
+        expect(row.summary_json).toEqual({ expired: 1 });
+      } finally {
+        await short.destroy();
+      }
+    });
   });
 
   it('refuses an unknown job and a second registration of a name', async () => {

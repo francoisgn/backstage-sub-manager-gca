@@ -90,7 +90,11 @@ route you choose in the legacy one). Until npm publication the
 packages are consumed from git (SUITE.md §2). The backend depends on `@belayline/backstage-plugin-gcp-core-common` and
 `@belayline/backstage-plugin-gcp-core-node` pinned by commit: copy their two lines from the `resolutions` of this
 repository's root `package.json` into the `resolutions` of your root `package.json`, so that Yarn resolves them to the
-same commit. The backend needs PostgreSQL (it refuses SQLite at start) and runs its migrations on start.
+same commit. The backend needs PostgreSQL (it refuses SQLite at start) and runs its migrations on start. Each job
+holds its lock in a transaction for the whole run: give the plugin's database role
+`idle_in_transaction_session_timeout = 0` (`ALTER ROLE <role> SET idle_in_transaction_session_timeout = 0`), else a
+long run loses its lock and may run twice at once across replicas; the backend logs a warning at start when the
+setting is not 0, and such a run ends `FAILED` ("job lock was lost") in the Scheduled jobs list.
 `🚧 Planned`: the exact install commands land with the first release.
 
 ## Phase 5. Verify

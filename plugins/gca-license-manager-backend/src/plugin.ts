@@ -156,6 +156,11 @@ export const gcaLicenseManagerPlugin = createBackendPlugin({
         });
         // Each run is locked and recorded in job_runs.
         const runner = new JobRunner({ knex, logger });
+        await runner
+          .checkLockSettings()
+          .catch(e =>
+            logger.warn(`job lock settings not checked: ${String(e)}`),
+          );
         registerGcaJobs({
           runner,
           knex,
