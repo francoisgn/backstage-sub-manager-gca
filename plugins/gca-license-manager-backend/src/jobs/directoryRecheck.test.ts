@@ -245,6 +245,31 @@ describeWithDatabase(
       expect(s.maxInFlight()).toBe(2);
     });
 
+    // Review LOT-002 finding 7: a throwing rule stops the run (oracle: recheck.go:55-57, errgroup), and the run ends
+    // only once the checks already started are done: nothing is written after the job lock is released.
+    it('stops at a throwing rule and returns only once the checks in flight have ended', async () => {
+      const s = setup({ concurrency: 2 });
+      for (let i = 0; i < 8; i++) await s.license(`u${i}.user@example.com`, 28);
+      s.decide.mockImplementation(async email => {
+        if (email === 'u0.user@example.com') throw new Error('rule exploded');
+        await new Promise(res => setTimeout(res, 50));
+        return { eligible: true };
+      });
+      await expect(s.job()).rejects.toThrow('rule exploded');
+      const checked = async () =>
+        (
+          await db
+            .knex('license_assignments')
+            .whereNotNull('dir_checked_at')
+            .count({ n: '*' })
+        )[0].n;
+      const atReturn = await checked();
+      await new Promise(res => setTimeout(res, 300));
+      expect(await checked()).toBe(atReturn);
+      // No new license is taken once the rule failed: at most the one in flight was recorded.
+      expect(Number(atReturn)).toBeLessThanOrEqual(1);
+    });
+
     it('does nothing when the policy switches it off', async () => {
       const s = setup({ enabled: false });
       await s.license('a.user@example.com', 28);

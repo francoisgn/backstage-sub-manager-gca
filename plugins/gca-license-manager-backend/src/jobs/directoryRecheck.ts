@@ -59,22 +59,32 @@ interface DueRow {
   eligibility_code: string | null;
 }
 
-/** Runs `fn` on every item with at most `limit` calls at once. */
+/**
+ * Runs `fn` on every item with at most `limit` calls at once. The first failure stops the run (oracle: recheck.go:55-57,
+ * errgroup): no new item starts, and the calls in flight end before it is thrown, so nothing is written once the
+ * caller, and its job lock, are gone (review LOT-002 finding 7).
+ */
 async function eachLimited<T>(
   items: readonly T[],
   limit: number,
   fn: (item: T) => Promise<void>,
 ): Promise<void> {
   let next = 0;
+  let failure: { error: unknown } | undefined;
   const worker = async () => {
-    while (next < items.length) {
+    while (!failure && next < items.length) {
       const item = items[next++];
-      await fn(item);
+      try {
+        await fn(item);
+      } catch (error) {
+        failure ??= { error };
+      }
     }
   };
   await Promise.all(
     Array.from({ length: Math.min(Math.max(1, limit), items.length) }, worker),
   );
+  if (failure) throw failure.error;
 }
 
 export function createDirectoryRecheckJob(
