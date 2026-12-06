@@ -125,6 +125,25 @@ export class FulfilmentService {
     this.now = options.now ?? (() => new Date());
   }
 
+  /** One Google read: the pool counters and the effective availability (for *My License*). */
+  async poolSnapshot(
+    subscriptionId: string,
+  ): Promise<{ total: number; available: number; effective: number }> {
+    const pool = await this.options.procurement.getLicensePool(
+      subscriptionId,
+      'UX',
+    );
+    return {
+      total: pool.total,
+      available: pool.available,
+      effective: effectiveAvailableSeats(
+        pool.available,
+        await this.reservations(),
+        this.now(),
+      ),
+    };
+  }
+
   /** Google's available count minus the live reservations (engine `effectiveAvailableSeats`). */
   async effectiveAvailableSeats(
     subscriptionId: string,

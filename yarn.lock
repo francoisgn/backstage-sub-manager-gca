@@ -2201,6 +2201,7 @@ __metadata:
     "@backstage/backend-plugin-api": "npm:^1.12.0"
     "@backstage/backend-test-utils": "npm:^1.12.0"
     "@backstage/cli": "npm:^0.36.8"
+    "@backstage/plugin-catalog-node": "npm:^3.0.0"
     "@backstage/plugin-permission-common": "npm:^0.9.13"
     "@backstage/plugin-permission-node": "npm:^0.11.6"
     "@belayline/backstage-plugin-gca-license-manager-common": "workspace:^"

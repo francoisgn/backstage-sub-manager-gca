@@ -35,6 +35,18 @@ describe('gcaLicenseManagerPlugin', () => {
   });
 });
 
+describe('gcaLicenseManagerPlugin /v1/me', () => {
+  it('mounts the end-user routes behind authentication', async () => {
+    const { server } = await startTestBackend({
+      features: [gcaLicenseManagerPlugin, noDatabase()],
+    });
+    const anonymous = await request(server)
+      .get('/api/gca-license-manager/v1/me/status')
+      .set('authorization', mockCredentials.none.header());
+    expect(anonymous.status).toBe(401);
+  });
+});
+
 describe('gcaLicenseManagerPlugin permissions', () => {
   it('registers the permissions of spec §3.4 in the permission metadata', async () => {
     const { server } = await startTestBackend({
@@ -70,6 +82,15 @@ describe('gcaLicenseManagerPlugin configuration', () => {
           noDatabase(),
           mockServices.rootConfig.factory({
             data: {
+              // gcp-core refuses implicit simulators in production: its modes are set explicitly.
+              gcpCore: {
+                clients: { mode: 'simulated' },
+                accessResolver: { mode: 'simulated' },
+                itsm: { mode: 'simulated' },
+                gitops: { provider: 'simulated' },
+                directory: { mode: 'simulated' },
+                notifications: { mode: 'simulated' },
+              },
               gcaLicenseManager: {
                 links: { help: 'https://docs.example.com/faq' },
               },
