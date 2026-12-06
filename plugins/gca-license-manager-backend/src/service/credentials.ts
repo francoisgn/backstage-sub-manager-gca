@@ -15,12 +15,11 @@ export class CredentialsError extends Error {
 
 type Role = 'MEMBER' | 'MANAGER' | 'OWNER';
 const RANK: Record<Role, number> = { MEMBER: 0, MANAGER: 1, OWNER: 2 };
-const strongest = (roles: readonly string[]): Role =>
-  roles.includes('OWNER')
-    ? 'OWNER'
-    : roles.includes('MANAGER')
-    ? 'MANAGER'
-    : 'MEMBER';
+function strongest(roles: readonly string[]): Role {
+  if (roles.includes('OWNER')) return 'OWNER';
+  if (roles.includes('MANAGER')) return 'MANAGER';
+  return 'MEMBER';
+}
 
 /** Adds the user to every target group, removes from every one. */
 export function createGroupsCredentials(

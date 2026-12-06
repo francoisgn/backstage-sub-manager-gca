@@ -104,6 +104,11 @@ describeWithDatabase('migrations (PostgreSQL 16)', () => {
   it('accepts the EXPIRED request status, closed (not open)', async () => {
     await request('e@example.com', 'EXPIRED');
     await request('e@example.com', 'DRAFT');
+    expect(
+      await knex('license_requests')
+        .where({ user_email: 'e@example.com' })
+        .pluck('status'),
+    ).toEqual(expect.arrayContaining(['EXPIRED', 'DRAFT']));
   });
 
   // spec §4.2 step 5: a directory technical error is never buffered.
