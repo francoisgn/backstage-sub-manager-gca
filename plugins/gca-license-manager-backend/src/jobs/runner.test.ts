@@ -191,6 +191,31 @@ describeWithDatabase('JobRunner (PostgreSQL 16)', () => {
     });
   });
 
+  // Review LOT-002 (smaller observation): a process that died during a run left its row RUNNING for ever. The next
+  // run of that job holds the lock, so no other run of it is alive: it closes such rows as FAILED (interrupted).
+  it('closes the rows a dead process left RUNNING at the next run of that job, and only that job', async () => {
+    await db.knex('job_runs').insert([
+      { job_name: 'purge', trigger: 'SCHEDULER', status: 'RUNNING' },
+      { job_name: 'queue', trigger: 'SCHEDULER', status: 'RUNNING' },
+    ]);
+    const r = runner();
+    r.register('purge', async () => ({}));
+    expect(await r.run('purge', { trigger: 'SCHEDULER' })).toMatchObject({
+      status: 'OK',
+    });
+    const rows = await db
+      .knex('job_runs')
+      .orderBy('id')
+      .select('job_name', 'status', 'error', 'finished_at');
+    expect(rows.map(x => [x.job_name, x.status])).toEqual([
+      ['purge', 'FAILED'],
+      ['queue', 'RUNNING'],
+      ['purge', 'OK'],
+    ]);
+    expect(rows[0].error).toMatch(/interrupted/);
+    expect(rows[0].finished_at).not.toBeNull();
+  });
+
   it('refuses an unknown job and a second registration of a name', async () => {
     const r = runner();
     r.register('queue', async () => ({}));

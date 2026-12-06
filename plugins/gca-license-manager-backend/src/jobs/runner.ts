@@ -15,6 +15,9 @@
  * run the same job at once (review LOT-002 finding 6). The runner warns at start (`checkLockSettings`) and records
  * such a run FAILED with "lock was lost" instead of OK. Give the plugin's role `idle_in_transaction_session_timeout
  * = 0` (HOW_TO_INTEGRATE.md, database step).
+ *
+ * A process that dies during a run leaves its row RUNNING: the next run of that job, which holds the lock, closes it
+ * FAILED ("interrupted").
  */
 import type { LoggerService } from '@backstage/backend-plugin-api';
 import { withAdvisoryLock } from '@belayline/backstage-plugin-gcp-core-node';
@@ -164,6 +167,14 @@ export class JobRunner {
     let lock;
     try {
       lock = await withAdvisoryLock(this.knex, jobLockName(name), async () => {
+        // Holding the lock, no other run of this job is alive: a row still RUNNING is a process that died.
+        await this.knex('job_runs')
+          .where({ job_name: name, status: 'RUNNING' })
+          .update({
+            status: 'FAILED',
+            finished_at: this.knex.fn.now(),
+            error: 'interrupted: the process stopped during the run',
+          });
         const [row] = await this.knex('job_runs')
           .insert({ ...base, status: 'RUNNING' })
           .returning('id');
