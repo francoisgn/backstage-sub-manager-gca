@@ -42,7 +42,7 @@ describe('evaluateEligibility', () => {
     ['Jane.Doe.EXT@example.com', true],
     ['jane.doe@example.com', false],
     ['jane.ex@example.com', false],
-    ['jane@corp.ext', false],
+    ['jane@ext.example.com', false],
   ])('treats %s as external: %s', (email, external) => {
     const d = evaluateEligibility(policy, input({ email }));
     expect(d.reasonCode === 'EXTERNAL_ACCOUNT').toBe(external);
