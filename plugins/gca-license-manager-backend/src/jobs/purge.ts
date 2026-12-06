@@ -23,6 +23,8 @@ export function createPurgeJob(opts: {
   procurement: ProcurementClient;
   removal: LicenseRemoval;
   unusedDays: number;
+  /** Share of the active licenses one run may reclaim for inactivity (`policy.reclaimMaxShare`). */
+  reclaimMaxShare?: number;
   shadowMode: boolean;
   usageProvider?: GcaUsageProvider;
   now?: () => Date;
@@ -85,6 +87,16 @@ export function createPurgeJob(opts: {
         });
       }
     }
+    // Defect class 1: mass inactivity is more likely an outage than a fact; above the ceiling nothing is reclaimed.
+    const ceiling = Math.max(
+      1,
+      Math.ceil((opts.reclaimMaxShare ?? 0.25) * active.length),
+    );
+    let reclaimAborted: { due: number; ceiling: number } | undefined;
+    if (due.UNUSED.length > ceiling) {
+      reclaimAborted = { due: due.UNUSED.length, ceiling };
+      due.UNUSED = [];
+    }
     let failed = 0;
     let shadowSkipped = 0;
     const removed = { EXPIRED: 0, UNUSED: 0 };
@@ -107,6 +119,7 @@ export function createPurgeJob(opts: {
       failed,
       // What the purge would have removed: the number to compare with the tool that still owns the removals.
       ...(opts.shadowMode ? { shadowSkipped } : {}),
+      ...(reclaimAborted ? { reclaimAborted } : {}),
     };
   };
 }

@@ -329,4 +329,17 @@ describe('readGcaConfig providers (spec §7.3, §8.1, §10)', () => {
       ).fatal,
     ).toBe(false);
   });
+  it('bounds policy.reclaimMaxShare to [0, 1], default 0.25', () => {
+    expect(
+      readGcaConfig({}, { production: false }).config.policy.reclaimMaxShare,
+    ).toBe(0.25);
+    const r = readGcaConfig(
+      { policy: { reclaimMaxShare: 1.5 } },
+      { production: false },
+    );
+    expect(r.issues.map(i => i.path)).toContain(
+      'gcaLicenseManager.policy.reclaimMaxShare',
+    );
+    expect(r.config.policy.reclaimMaxShare).toBe(0.25);
+  });
 });

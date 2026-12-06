@@ -167,6 +167,25 @@ describeWithDatabase('purge job (PostgreSQL 16 + simulator)', () => {
     expect(await s.job(ctx)).toEqual({ expired: 0, unused: 1, failed: 0 });
   });
 
+  // Coordinator defect class 1: above the ceiling the run reclaims nothing for inactivity and says so.
+  it('reclaims no idle license when more than the ceiling would go, still removes the expired', async () => {
+    const s = await setup();
+    await s.grant('active.user@example.com', 8, 30);
+    await s.grant('lazy.idle@example.com', 8, 30);
+    await s.grant('lazy2.idle@example.com', 8, 30);
+    await s.grant('short.user@example.com', 8, 7);
+    const summary = await s.job(ctx);
+    expect(summary).toEqual({
+      expired: 1,
+      unused: 0,
+      failed: 0,
+      reclaimAborted: { due: 2, ceiling: 1 },
+    });
+    expect(await s.active('lazy.idle@example.com')).toMatchObject({
+      ended_at: null,
+    });
+  });
+
   // Coordinator defect class 2: the end of an assignment commits with its audit row, or not at all.
   it('does not end the assignment when its audit row cannot be written', async () => {
     const s = await setup();

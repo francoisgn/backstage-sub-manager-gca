@@ -259,6 +259,20 @@ describeWithDatabase('RequestService (PostgreSQL 16 + simulators)', () => {
     ).rejects.toMatchObject({ code: 'CONFLICT' });
   });
 
+  // Coordinator defect class 1: an account whose activity is unknown is never refused: the directory is unavailable.
+  it('an account without a known status is a technical KO, never a refusal', async () => {
+    const { service } = await setup();
+    const r = await service.directoryCheck('nora.nostatus@example.com', body);
+    expect(r).toMatchObject({
+      outcome: 'DIRECTORY_UNAVAILABLE',
+      message: DIRECTORY_UNAVAILABLE_MESSAGE,
+    });
+    expect(
+      (await service.status('nora.nostatus@example.com', { isAdmin: false }))
+        .state,
+    ).toBe('NEW_REQUEST');
+  });
+
   it("another user's request is forbidden, an unknown one not found", async () => {
     const { service } = await setup();
     const r = await service.directoryCheck(ME, body);

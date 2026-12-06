@@ -98,4 +98,30 @@ describe('gcp-core directory adapter (spec §8.1 field mapping)', () => {
       DirectoryUnavailableError,
     );
   });
+
+  // Coordinator defect class 1: inactive only from a lookup that names the account's activity.
+  it('maps a missing activity to an unknown (empty) status, never to INACTIVE', async () => {
+    const d = fromGcpCoreDirectory(
+      {
+        id: 'p',
+        getAccount: async (email: string) =>
+          ({ email, attributes: {} } as never),
+      } as never,
+      Object.fromEntries(
+        [
+          'status',
+          'eligibilityCode',
+          'businessUnit',
+          'division',
+          'site',
+          'country',
+          'jobTitle',
+          'managerName',
+          'costCenter',
+          'isExternal',
+        ].map(f => [f, f]),
+      ) as never,
+    );
+    expect((await d.lookupUser('a@example.com'))?.status).toBe('');
+  });
 });

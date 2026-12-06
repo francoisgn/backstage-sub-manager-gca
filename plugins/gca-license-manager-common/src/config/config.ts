@@ -159,6 +159,11 @@ const schema = z.object({
       defaultDuration: z.string().default('3M'),
       renewalWindowDays: days(30),
       unusedDays: posInt(7),
+      /**
+       * Ceiling on the share of the active licenses one purge run may reclaim for inactivity (defect class 1): above
+       * it the run reclaims none and reports it, since a usage or directory outage looks like mass inactivity.
+       */
+      reclaimMaxShare: configNumber(0.25, { min: 0, max: 1 }),
       idleWarningDays: days(5),
       expiryReminderDays: z.array(days(0)).default([30, 7]),
       escalationTimeoutDays: days(15),

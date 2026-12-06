@@ -168,6 +168,7 @@ export const gcaLicenseManagerPlugin = createBackendPlugin({
             procurement: services.procurement,
             removal: services.removal,
             unusedDays: settings.config.policy.unusedDays,
+            reclaimMaxShare: settings.config.policy.reclaimMaxShare,
             shadowMode: settings.config.shadowMode,
             usageProvider: extensions.usage,
           }),

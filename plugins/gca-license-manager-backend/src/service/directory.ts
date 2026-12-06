@@ -50,7 +50,7 @@ export function createSimulatedDirectory(opts: {
       if (marker(email, 'ghost')) return null;
       return {
         email,
-        status: marker(email, 'ko') ? 'INACTIVE' : opts.status,
+        status: simulatedStatus(email, opts.status),
         isExternal: marker(email, 'ext'),
         eligibilityCode: simulatedCode(email, opts.eligibilityCode),
         businessUnit: 'Simulated unit',
@@ -58,6 +58,41 @@ export function createSimulatedDirectory(opts: {
       };
     },
   };
+}
+
+/**
+ * Coordinator defect class 1: a directory account's activity has three states. `INACTIVE` comes only from a lookup
+ * that names the account's activity; a missing one is unknown (`''`), and unknown never refuses, revokes or
+ * reclaims. Local until gcp-core exports its three-state type (next pin).
+ */
+export const UNKNOWN_STATUS = '';
+export type DirectoryActivity = 'active' | 'inactive' | 'unknown';
+
+/** `active` / `inactive` per the allowed statuses; `unknown` without a named status. */
+export function directoryActivity(
+  status: string | undefined,
+  allowedStatuses: string[],
+): DirectoryActivity {
+  const s = status?.trim().toUpperCase() ?? '';
+  if (s === '') return 'unknown';
+  return allowedStatuses.some(a => a.trim().toUpperCase() === s)
+    ? 'active'
+    : 'inactive';
+}
+
+function simulatedStatus(email: string, status: string): string {
+  if (marker(email, 'nostatus')) return UNKNOWN_STATUS;
+  return marker(email, 'ko') ? 'INACTIVE' : status;
+}
+
+function gcpCoreStatus(account: { active?: unknown; activity?: unknown }) {
+  // The next gcp-core pin reports `activity: 'active' | 'inactive' | 'unknown'`; today `active` is a boolean.
+  if (account.activity === 'unknown') return UNKNOWN_STATUS;
+  if (account.activity === 'active' || account.activity === 'inactive')
+    return String(account.activity).toUpperCase();
+  if (typeof account.active === 'boolean')
+    return account.active ? 'ACTIVE' : 'INACTIVE';
+  return UNKNOWN_STATUS;
 }
 
 const str = (v: unknown) =>
@@ -84,8 +119,7 @@ export function fromGcpCoreDirectory(
       const a = account.attributes ?? {};
       const out: DirectoryAccount = {
         email,
-        status:
-          str(a[mapping.status]) ?? (account.active ? 'ACTIVE' : 'INACTIVE'),
+        status: str(a[mapping.status]) ?? gcpCoreStatus(account),
         isExternal: ['true', 'yes', '1'].includes(
           String(a[mapping.isExternal] ?? '').toLowerCase(),
         ),

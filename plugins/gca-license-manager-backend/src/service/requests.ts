@@ -37,7 +37,11 @@ import type {
 import { GcpCoreError } from '@belayline/backstage-plugin-gcp-core-common';
 import type { AuditLog } from '@belayline/backstage-plugin-gcp-core-node';
 import { Knex } from 'knex';
-import { DirectoryUnavailableError, lookupWithTimeout } from './directory';
+import {
+  directoryActivity,
+  DirectoryUnavailableError,
+  lookupWithTimeout,
+} from './directory';
 import {
   FulfilmentService,
   FulfilResult,
@@ -449,6 +453,19 @@ export class RequestService {
           email,
           this.options.config.directory.timeoutMs,
         );
+        if (
+          account &&
+          directoryActivity(
+            account.status,
+            this.policy.eligibility.allowedAccountStatuses,
+          ) === 'unknown'
+        ) {
+          // Defect class 1: an unknown activity is a finding, never a refusal.
+          this.options.logger.warn(
+            'directory account without a status: check directory.fieldMapping.status',
+          );
+          throw new DirectoryUnavailableError('account status unknown');
+        }
         decision = await this.eligibility(
           email,
           account,
