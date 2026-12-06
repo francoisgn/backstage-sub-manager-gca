@@ -24,7 +24,7 @@ import { guardedShadowWrite } from './writes';
 
 export { POOL_LOCK } from './pool';
 
-// oracle: internal/service/fulfil.go:214
+// oracle: internal/service/fulfil.go:216
 export const SHADOW_FAILURE_MESSAGE =
   'The license manager runs in read-only shadow mode: it does not assign licenses yet. Nothing was granted and your request is closed; submit a new one once licenses are assigned.';
 
@@ -321,8 +321,9 @@ export class FulfilmentService {
   }
 
   /**
-   * Idempotent retry (spec §4.5): a retry first asks Google whether the earlier, timed-out assignment succeeded
-   * (oracle: internal/service/fulfil.go:150-160). A first attempt does not pay the enumeration.
+   * Idempotent retry (spec §4.5): a retry first asks Google whether the earlier, timed-out assignment succeeded. The
+   * oracle reads its cached pool snapshot on every attempt (internal/service/fulfil.go:83-88); here a first attempt
+   * does not pay the enumeration.
    */
   private async isLicensed(
     req: RequestRow,
@@ -424,13 +425,13 @@ export class FulfilmentService {
     )?.days;
     if (days === undefined) throw new RequestClaimError(id);
     const approved = req.decision === 'APPROVED';
-    // The administrator who provides the license (oracle: internal/service/fulfil.go:330-345).
+    // The administrator who provides the license (oracle: internal/service/fulfil.go:133, 346-354).
     let assignedBy: string | null = null;
     if (actor && actor !== req.user_email) assignedBy = actor;
     else if (approved) assignedBy = req.decision_by;
     const assignmentId = await this.knex.transaction(async trx => {
       await lockPool(trx);
-      // A stale active record (deviation) is closed first (oracle: internal/service/fulfil.go:130-136).
+      // A stale active record (deviation) is closed first (oracle: internal/service/fulfil.go:139-145).
       await trx('license_assignments')
         .where({ user_email: req.user_email })
         .whereNull('ended_at')
@@ -487,7 +488,7 @@ export class FulfilmentService {
   ): Promise<FulfilResult> {
     const id = Number(req.id);
     const now = this.now();
-    // Buffered users keep their head start (oracle: internal/service/fulfil.go:275-277).
+    // Buffered users keep their head start (oracle: internal/service/fulfil.go:282-283).
     const priority =
       req.status === 'BUFFERED'
         ? Math.max(requested, PRIORITY_BUFFERED)

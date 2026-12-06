@@ -1,6 +1,6 @@
 import { GCA_JOB_NAMES, readGcaConfig, validateLink } from './config';
 
-// oracle: internal/policy/policy_test.go:103-140 (TestLinksValidation); placeholders refused in production only (#5)
+// oracle: internal/policy/policy_test.go:103-136 (TestLinksValidation); placeholders refused in production only (#5)
 describe('validateLink', () => {
   it.each([
     'https://docs.portal.test/guide',

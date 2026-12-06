@@ -94,7 +94,7 @@ same commit. The backend needs PostgreSQL (it refuses SQLite at start) and runs 
 holds its lock in a transaction for the whole run: give the plugin's database role
 `idle_in_transaction_session_timeout = 0` (`ALTER ROLE <role> SET idle_in_transaction_session_timeout = 0`), else a
 long run loses its lock and may run twice at once across replicas; the backend logs a warning at start when the
-setting is not 0, and such a run ends `FAILED` ("job lock was lost") in the Scheduled jobs list.
+setting is not 0, and such a run is recorded `FAILED` ("job lock was lost") in the `job_runs` table.
 `🚧 Planned`: the exact install commands land with the first release.
 
 ## Phase 5. Verify
@@ -102,7 +102,8 @@ setting is not 0, and such a run ends `FAILED` ("job lock was lost") in the Sche
 - `GET /api/gca-license-manager/v1/health` answers `200` without credentials.
 - A signed-in user (with `gca.license.self.read`) gets `200` from `GET /api/gca-license-manager/v1/me/status`;
   their catalog `User` entity needs `spec.profile.email` (the license key is that e-mail, lowercased).
-- An admin sees the *Shadow mode* badge (`🚧 Planned`, LOT-002).
+- An admin sees the *Shadow mode* badge on the *My license* page while `shadowMode` is on (`GET /v1/me/status`
+  reports it to administrators only, so other users never see it).
 - The subscriptions history lists the GCA orders of the billing account, and only them (`🚧 Planned`, LOT-004).
 - The deviations list matches what the current tool shows (`🚧 Planned`, LOT-003).
 

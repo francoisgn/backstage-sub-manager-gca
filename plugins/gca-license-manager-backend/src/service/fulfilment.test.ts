@@ -408,7 +408,7 @@ describeWithDatabase('FulfilmentService (PostgreSQL 16 + simulators)', () => {
     );
   });
 
-  // Review LOT-001 finding 5, spec §4.5 "Idempotent Retry"; oracle: internal/service/fulfil.go:150-160
+  // Review LOT-001 finding 5, spec §4.5 "Idempotent Retry"; oracle: internal/service/fulfil.go:83-88 (the oracle reads its pool snapshot; the enumeration on a retry is this plugin's)
   it('on retry, does not assign again a user Google licensed after a client timeout', async () => {
     const { service, procurement, order, draft } = await setup();
     const real = procurement.assign.bind(procurement);
