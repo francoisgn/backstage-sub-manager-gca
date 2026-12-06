@@ -10,7 +10,7 @@ import {
   SubscriptionCandidate,
 } from './orders';
 
-const T = (s: string) => new Date(s);
+const date = (s: string) => new Date(s);
 const sub = (
   startTime: string,
   endTime: string,
@@ -61,11 +61,11 @@ describe('flattenOrder', () => {
         'services/svc-a/standardOffers/o2',
         'services/svc-b/standardOffers/o3',
       ],
-      start: T('2026-01-01T00:00:00Z'),
-      end: T('2027-01-01T00:00:00Z'),
+      start: date('2026-01-01T00:00:00Z'),
+      end: date('2027-01-01T00:00:00Z'),
       autoRenew: true,
       cancelled: false,
-      createTime: T('2026-01-01T00:00:00Z'),
+      createTime: date('2026-01-01T00:00:00Z'),
     });
   });
   it('dates a fully cancelled order from its cancelled line items', () => {
@@ -75,7 +75,7 @@ describe('flattenOrder', () => {
     });
     expect(o).toMatchObject({
       cancelled: true,
-      start: T('2025-01-01T00:00:00Z'),
+      start: date('2025-01-01T00:00:00Z'),
       offer: 'services/svc-a/standardOffers/o1',
     });
   });
@@ -100,20 +100,20 @@ describe('isOrderActiveAt', () => {
     lineItems: [sub('2026-01-01T00:00:00Z', '2027-01-01T00:00:00Z')],
   });
   it('covers [start, end)', () => {
-    expect(isOrderActiveAt(o, T('2025-12-31T23:59:59Z'))).toBe(false);
-    expect(isOrderActiveAt(o, T('2026-01-01T00:00:00Z'))).toBe(true);
-    expect(isOrderActiveAt(o, T('2027-01-01T00:00:00Z'))).toBe(false);
+    expect(isOrderActiveAt(o, date('2025-12-31T23:59:59Z'))).toBe(false);
+    expect(isOrderActiveAt(o, date('2026-01-01T00:00:00Z'))).toBe(true);
+    expect(isOrderActiveAt(o, date('2027-01-01T00:00:00Z'))).toBe(false);
   });
   it('is never active once cancelled', () => {
     expect(
-      isOrderActiveAt({ ...o, cancelled: true }, T('2026-06-01T00:00:00Z')),
+      isOrderActiveAt({ ...o, cancelled: true }, date('2026-06-01T00:00:00Z')),
     ).toBe(false);
   });
   it('is open-ended without a window', () => {
     expect(
       isOrderActiveAt(
         { ...o, start: null, end: null },
-        T('2030-01-01T00:00:00Z'),
+        date('2030-01-01T00:00:00Z'),
       ),
     ).toBe(true);
   });
@@ -198,14 +198,14 @@ describe('subscriptionState and lastKnownSeats', () => {
     name: 'n',
     lineItems: [sub('2026-01-01T00:00:00Z', '2027-01-01T00:00:00Z')],
   });
-  const now = T('2026-06-01T00:00:00Z');
+  const now = date('2026-06-01T00:00:00Z');
   it('is ACTIVE when the window covers now and the pool has seats', () => {
     expect(subscriptionState(o, { total: 10 }, now)).toBe('ACTIVE');
     expect(subscriptionState(o, { total: 0 }, now)).toBe('INACTIVE');
     expect(subscriptionState(o, null, now)).toBe('INACTIVE');
-    expect(subscriptionState(o, { total: 10 }, T('2027-02-01T00:00:00Z'))).toBe(
-      'INACTIVE',
-    );
+    expect(
+      subscriptionState(o, { total: 10 }, date('2027-02-01T00:00:00Z')),
+    ).toBe('INACTIVE');
     expect(
       subscriptionState({ ...o, cancelled: true }, { total: 10 }, now),
     ).toBe('CANCELLED');
@@ -227,7 +227,7 @@ describe('pickSubscription', () => {
     state = 'ACTIVE' as const,
   ): SubscriptionCandidate => ({
     id,
-    start: start ? T(start) : null,
+    start: start ? date(start) : null,
     seatsTotal: total,
     state,
   });

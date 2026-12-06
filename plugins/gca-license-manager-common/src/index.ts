@@ -11,3 +11,4 @@ export const GCA_LICENSE_MANAGER_PLUGIN_ID = 'gca-license-manager';
 export const GCA_LICENSE_MANAGER_CONFIG_ROOT = 'gcaLicenseManager';
 export * from './engine';
 export * from './permissions';
+export * from './config/config';

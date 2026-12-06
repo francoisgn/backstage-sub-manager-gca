@@ -1,4 +1,4 @@
-import { startTestBackend } from '@backstage/backend-test-utils';
+import { mockServices, startTestBackend } from '@backstage/backend-test-utils';
 import request from 'supertest';
 import { gcaLicenseManagerPlugin } from './plugin';
 
@@ -32,5 +32,49 @@ describe('gcaLicenseManagerPlugin permissions', () => {
     expect(names).toContain('gca.license.self.request');
     expect(names).toContain('gca.superadmin.import.execute');
     expect(names).toHaveLength(14);
+  });
+});
+
+describe('gcaLicenseManagerPlugin configuration', () => {
+  const env = process.env.NODE_ENV;
+  afterEach(() => {
+    process.env.NODE_ENV = env;
+  });
+
+  it('refuses to start in production with a placeholder link, naming the key', async () => {
+    process.env.NODE_ENV = 'production';
+    await expect(
+      startTestBackend({
+        features: [
+          gcaLicenseManagerPlugin,
+          mockServices.rootConfig.factory({
+            data: {
+              gcaLicenseManager: {
+                links: { help: 'https://docs.example.com/faq' },
+              },
+            },
+          }),
+        ],
+      }),
+    ).rejects.toThrow(/gcaLicenseManager\.links\.help/);
+  });
+
+  it('starts with a wrong value replaced by its default and logs the key, not the value', async () => {
+    const logger = mockServices.logger.mock();
+    const { server } = await startTestBackend({
+      features: [
+        gcaLicenseManagerPlugin,
+        logger.factory,
+        mockServices.rootConfig.factory({
+          data: { gcaLicenseManager: { gcp: { mode: 'secret-value' } } },
+        }),
+      ],
+    });
+    expect(
+      (await request(server).get('/api/gca-license-manager/v1/health')).status,
+    ).toBe(200);
+    const warned = logger.warn.mock.calls.map(c => String(c[0])).join('\n');
+    expect(warned).toContain('gcaLicenseManager.gcp.mode');
+    expect(warned).not.toContain('secret-value');
   });
 });
