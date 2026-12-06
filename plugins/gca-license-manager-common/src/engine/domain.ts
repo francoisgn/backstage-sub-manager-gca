@@ -10,6 +10,8 @@ export const REQUEST_STATUSES = [
   'DIRECTORY_KO',
   'PENDING_ADMIN',
   'REJECTED',
+  // spec §4.4: PENDING_ADMIN -> EXPIRED when the escalation SLA elapses
+  'EXPIRED',
   'QUEUED',
   'BUFFERED',
   'ASSIGNED',

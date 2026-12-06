@@ -90,6 +90,32 @@ describeWithDatabase('migrations (PostgreSQL 16)', () => {
     await expect(request('a@example.com', 'DRAFT')).rejects.toThrow(
       /license_requests_one_open/,
     );
+    // Every open status is in the index (review LOT-001 finding 7).
+    for (const status of ['DIRECTORY_KO', 'PENDING_ADMIN', 'BUFFERED']) {
+      const user = `${status.toLowerCase()}@example.com`;
+      await request(user, status);
+      await expect(request(user, 'DRAFT')).rejects.toThrow(
+        /license_requests_one_open/,
+      );
+    }
+  });
+
+  // Review LOT-001 finding 4: spec §4.4 PENDING_ADMIN -> EXPIRED.
+  it('accepts the EXPIRED request status, closed (not open)', async () => {
+    await request('e@example.com', 'EXPIRED');
+    await request('e@example.com', 'DRAFT');
+  });
+
+  // spec §4.2 step 5: a directory technical error is never buffered.
+  it('refuses a DIRECTORY buffer stage', async () => {
+    const [{ id }] = await request('f@example.com', 'BUFFERED');
+    await expect(
+      knex('buffer_entries').insert({
+        request_id: id,
+        user_email: 'f@example.com',
+        stage: 'DIRECTORY',
+      }),
+    ).rejects.toThrow(/check/);
   });
 
   it('allows one active assignment per user', async () => {

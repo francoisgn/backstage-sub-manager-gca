@@ -10,6 +10,7 @@ import {
   TestDatabase,
 } from '../__testUtils__/testDatabase';
 import { applyMigrations } from '../database/migrations';
+import { ProcurementError } from '../procurement/client';
 import { SimulatedProcurement } from '../procurement/simulator';
 import {
   createGroupsCredentials,
@@ -256,6 +257,194 @@ describeWithDatabase('FulfilmentService (PostgreSQL 16 + simulators)', () => {
     expect(audit).toHaveLength(1);
     expect(audit[0].details_json).toMatchObject({ outcome: 'shadow_skip' });
     expect(await service.effectiveAvailableSeats(order.name)).toBe(2);
+  });
+
+  // Review LOT-001 finding 2: one claim per request.
+  it('fulfils a request once when it is submitted twice at the same time', async () => {
+    const { service, draft, request } = await setup({ seats: 2 });
+    const id = await draft('twice@example.com');
+    const results = await Promise.allSettled([
+      service.submit(id, {}),
+      service.submit(id, {}),
+    ]);
+    const fulfilled = results.filter(r => r.status === 'fulfilled');
+    expect(fulfilled).toHaveLength(1);
+    expect((fulfilled[0] as PromiseFulfilledResult<any>).value.outcome).toBe(
+      'ASSIGNED',
+    );
+    const rejected = results.find(r => r.status === 'rejected') as
+      | PromiseRejectedResult
+      | undefined;
+    expect(String(rejected?.reason)).toMatch(
+      /being processed|cannot be fulfilled/,
+    );
+    expect(await db.knex('license_assignments').count({ n: '*' })).toEqual([
+      { n: '1' },
+    ]);
+    expect(await request(id)).toMatchObject({
+      status: 'ASSIGNED',
+      processing_until: null,
+    });
+  });
+
+  it('refuses a request another worker holds, without any external call, and takes it once the claim expires', async () => {
+    const { service, groups, draft, request } = await setup();
+    const id = await draft('held@example.com');
+    await db
+      .knex('license_requests')
+      .where({ id })
+      .update({ processing_until: new Date(now.getTime() + 60_000) });
+    await expect(service.submit(id, {})).rejects.toThrow(/being processed/);
+    expect(await groups.isMember(GROUP, 'held@example.com')).toBe(false);
+    expect((await request(id)).reserved_at).toBeNull();
+    await db
+      .knex('license_requests')
+      .where({ id })
+      .update({ processing_until: new Date(now.getTime() - 1) });
+    expect((await service.submit(id, {})).outcome).toBe('ASSIGNED');
+  });
+
+  it('never overwrites a status changed while the request was in flight', async () => {
+    const { service, groups, draft, request } = await setup();
+    const id = await draft('withdrawn@example.com');
+    jest.spyOn(groups, 'addMember').mockImplementationOnce(async () => {
+      await db
+        .knex('license_requests')
+        .where({ id })
+        .update({ status: 'ABANDONED' });
+    });
+    await expect(service.submit(id, {})).rejects.toThrow(/cannot be fulfilled/);
+    expect(await request(id)).toMatchObject({ status: 'ABANDONED' });
+    expect(await db.knex('license_assignments').count({ n: '*' })).toEqual([
+      { n: '0' },
+    ]);
+  });
+
+  // Review LOT-001 finding 3
+  it('fails an unknown duration before any seat, group or Google write', async () => {
+    const { service, procurement, order, groups, request } = await setup();
+    const [{ id }] = await db
+      .knex('license_requests')
+      .insert({
+        user_email: 'odd@example.com',
+        status: 'DRAFT',
+        duration_code: 'XX',
+        dir_outcome: 'OK',
+      })
+      .returning('id');
+    const res = await service.submit(Number(id), {});
+    expect(res.outcome).toBe('FAILED');
+    expect(await request(Number(id))).toMatchObject({
+      status: 'FAILED',
+      reserved_at: null,
+      credentials_at: null,
+    });
+    expect(await groups.isMember(GROUP, 'odd@example.com')).toBe(false);
+    expect(await procurement.enumerateLicensedUsers(order.name, 'JOB')).toEqual(
+      [],
+    );
+  });
+
+  // Review LOT-001 finding 5, spec §4.5 "Idempotent Retry"; oracle: internal/service/fulfil.go:150-160
+  it('on retry, does not assign again a user Google licensed after a client timeout', async () => {
+    const { service, procurement, order, draft } = await setup();
+    const real = procurement.assign.bind(procurement);
+    const assign = jest.spyOn(procurement, 'assign');
+    assign.mockImplementationOnce(async (o, emails, origin) => {
+      await real(o, emails, origin);
+      throw new ProcurementError('licensePool.assign', 'TIMEOUT');
+    });
+    const id = await draft('late.answer@example.com');
+    expect((await service.submit(id, {})).outcome).toBe('BUFFERED');
+    expect((await service.submit(id, {})).outcome).toBe('ASSIGNED');
+    expect(assign).toHaveBeenCalledTimes(1);
+    expect(
+      (await procurement.enumerateLicensedUsers(order.name, 'JOB')).map(
+        u => u.email,
+      ),
+    ).toEqual(['late.answer@example.com']);
+  });
+
+  // Review LOT-001 finding 7: the license write goes through the shadow boundary too.
+  it('in shadow mode skips the Google assignment of a request whose credentials are done', async () => {
+    const { service, procurement, order, draft } = await setup({
+      shadowMode: true,
+    });
+    const id = await draft('creds.done@example.com');
+    await db
+      .knex('license_requests')
+      .where({ id })
+      .update({ credentials_at: now });
+    const res = await service.submit(id, {});
+    expect(res).toMatchObject({
+      outcome: 'FAILED',
+      message: SHADOW_FAILURE_MESSAGE,
+    });
+    expect(await procurement.enumerateLicensedUsers(order.name, 'JOB')).toEqual(
+      [],
+    );
+    const audit = await db.knex('gca_audit_log').where({ dry_run: true });
+    expect(audit.map(a => a.action)).toEqual(['gca.license.assign']);
+  });
+
+  it('queues a buffered retry that finds the pool full with priority 5', async () => {
+    const { service, draft, request } = await setup({ seats: 1 });
+    const id = await draft('a.user@example.com');
+    await db
+      .knex('license_requests')
+      .where({ id })
+      .update({ status: 'BUFFERED', reserved_at: null });
+    await service.submit(await draft('b.user@example.com'), {});
+    expect((await service.submit(id, {})).outcome).toBe('QUEUED');
+    expect(await request(id)).toMatchObject({ status: 'QUEUED' });
+    expect(
+      await db.knex('queue_entries').where({ request_id: id }).first(),
+    ).toMatchObject({ priority: 5, status: 'WAITING' });
+  });
+
+  it('records an approved admin reservation: source ADMIN, assigned by the approver, reserved', async () => {
+    const { service } = await setup();
+    const [{ id }] = await db
+      .knex('license_requests')
+      .insert({
+        user_email: 'vip@example.com',
+        status: 'PENDING_ADMIN',
+        duration_code: '1M',
+        dir_outcome: 'FUNCTIONAL_KO',
+        decision: 'APPROVED',
+        decision_by: 'admin@example.com',
+        admin_reservation: true,
+      })
+      .returning('id');
+    expect((await service.submit(Number(id), {})).outcome).toBe('ASSIGNED');
+    expect(
+      await db
+        .knex('license_assignments')
+        .where({ user_email: 'vip@example.com' })
+        .first(),
+    ).toMatchObject({
+      source: 'ADMIN',
+      assigned_by: 'admin@example.com',
+      admin_reserved: true,
+      admin_reserved_by: 'admin@example.com',
+    });
+  });
+
+  it('records a self-service grant: source AUTO, no assigned-by, not reserved', async () => {
+    const { service, draft } = await setup();
+    await service.submit(await draft('self@example.com'), {
+      actor: 'self@example.com',
+    });
+    expect(
+      await db
+        .knex('license_assignments')
+        .where({ user_email: 'self@example.com' })
+        .first(),
+    ).toMatchObject({
+      source: 'AUTO',
+      assigned_by: null,
+      admin_reserved: false,
+    });
   });
 
   it('refuses a request that is not ready to be fulfilled', async () => {

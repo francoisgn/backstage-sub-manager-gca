@@ -30,6 +30,27 @@ export const POOL_LOCK = 'gca-license-manager:pool';
 export const SHADOW_FAILURE_MESSAGE =
   'The license manager runs in read-only shadow mode: it does not assign licenses yet. Nothing was granted and your request is closed; submit a new one once licenses are assigned.';
 
+/** How long a worker's claim on a request lasts (a crashed worker frees it after this). */
+export const CLAIM_TTL_MS = 2 * 60 * 1000;
+
+/** The statuses a fulfilment may leave; any transition is guarded by them. */
+const FULFILLABLE: RequestStatus[] = [
+  'DRAFT',
+  'PENDING_ADMIN',
+  'QUEUED',
+  'BUFFERED',
+];
+
+/** The request is not ready, or another worker holds it. */
+export class RequestClaimError extends Error {
+  constructor(requestId: number) {
+    super(
+      `request ${requestId} cannot be fulfilled in its current status or is being processed`,
+    );
+    this.name = 'RequestClaimError';
+  }
+}
+
 export type FulfilOutcome = 'ASSIGNED' | 'QUEUED' | 'BUFFERED' | 'FAILED';
 export type BufferStage = 'CREDENTIALS' | 'LICENSE';
 
@@ -142,30 +163,71 @@ export class FulfilmentService {
     requestId: number,
     opts: { actor?: string; priority?: number },
   ): Promise<FulfilResult> {
-    const req: RequestRow | undefined = await this.knex('license_requests')
+    const req = await this.claim(requestId);
+    if (!req) throw new RequestClaimError(requestId);
+    try {
+      return await this.fulfil(req, opts);
+    } finally {
+      await this.knex('license_requests')
+        .where({ id: requestId })
+        .update({ processing_until: null });
+    }
+  }
+
+  /**
+   * Claims the request for this worker (review LOT-001 finding 2): one conditional update, before any external call.
+   * Ready: DRAFT with a directory OK, approved escalation, QUEUED (queue served) or BUFFERED (retry).
+   */
+  private async claim(requestId: number): Promise<RequestRow | undefined> {
+    const now = this.now();
+    const rows: RequestRow[] = await this.knex('license_requests')
       .where({ id: requestId })
-      .first();
-    const ready =
-      req &&
-      ((req.status === 'DRAFT' && req.dir_outcome === 'OK') ||
-        (req.status === 'PENDING_ADMIN' && req.decision === 'APPROVED') ||
-        req.status === 'QUEUED' ||
-        req.status === 'BUFFERED');
-    if (!req || !ready)
-      throw new Error(
-        `request ${requestId} cannot be fulfilled in its current status`,
-      );
+      .where(q =>
+        q
+          .where(w => w.where({ status: 'DRAFT', dir_outcome: 'OK' }))
+          .orWhere(w =>
+            w.where({ status: 'PENDING_ADMIN', decision: 'APPROVED' }),
+          )
+          .orWhereIn('status', ['QUEUED', 'BUFFERED']),
+      )
+      .where(q =>
+        q.whereNull('processing_until').orWhere('processing_until', '<', now),
+      )
+      .update({
+        processing_until: new Date(now.getTime() + CLAIM_TTL_MS),
+      })
+      .returning('*');
+    return rows[0];
+  }
+
+  private async fulfil(
+    req: RequestRow,
+    opts: { actor?: string; priority?: number },
+  ): Promise<FulfilResult> {
     const id = Number(req.id);
     const email = req.user_email;
     const priority = opts.priority ?? PRIORITY_NORMAL;
+    // Review LOT-001 finding 3: an unknown duration fails before any seat or write.
+    if (!this.options.durations.some(d => d.code === req.duration_code))
+      return this.fail(
+        req,
+        this.firstPendingStage(req),
+        new Error(`unknown duration ${req.duration_code}`),
+      );
 
     const current = await this.knex('subscriptions')
       .where({ is_current: true, state: 'ACTIVE' })
       .first();
     if (!current) return this.toQueue(req, priority);
 
-    const alreadyLicensed =
-      (await this.options.isLicensed?.(current.id, email)) ?? false;
+    let alreadyLicensed = false;
+    try {
+      alreadyLicensed = await this.isLicensed(req, current.id);
+    } catch (err) {
+      return isRetryable(err)
+        ? this.toBuffer(req, this.firstPendingStage(req), err)
+        : this.fail(req, this.firstPendingStage(req), err);
+    }
     if (!alreadyLicensed && !req.reserved_at) {
       let full: boolean;
       try {
@@ -216,6 +278,37 @@ export class FulfilmentService {
         : this.fail(req, stage, err);
     }
     return this.persist(req, current.id, opts.actor);
+  }
+
+  /**
+   * Idempotent retry (spec §4.5): a retry first asks Google whether the earlier, timed-out assignment succeeded
+   * (oracle: internal/service/fulfil.go:150-160). A first attempt does not pay the enumeration.
+   */
+  private async isLicensed(
+    req: RequestRow,
+    subscriptionId: string,
+  ): Promise<boolean> {
+    if (this.options.isLicensed)
+      return this.options.isLicensed(subscriptionId, req.user_email);
+    if (req.status !== 'BUFFERED') return false;
+    const users = await this.options.procurement.enumerateLicensedUsers(
+      subscriptionId,
+      'JOB',
+    );
+    return users.some(u => u.email === req.user_email);
+  }
+
+  /** Guarded transition: only from a fulfillable status, else the transaction rolls back. */
+  private async transition(
+    trx: Knex.Transaction,
+    id: number,
+    update: Record<string, unknown>,
+  ): Promise<void> {
+    const n = await trx('license_requests')
+      .where({ id })
+      .whereIn('status', FULFILLABLE)
+      .update({ ...update, processing_until: null });
+    if (n !== 1) throw new RequestClaimError(id);
   }
 
   private firstPendingStage(req: RequestRow): BufferStage {
@@ -278,8 +371,7 @@ export class FulfilmentService {
     const days = this.options.durations.find(
       d => d.code === req.duration_code,
     )?.days;
-    if (days === undefined)
-      throw new Error(`unknown duration ${req.duration_code}`);
+    if (days === undefined) throw new RequestClaimError(id);
     const approved = req.decision === 'APPROVED';
     // The administrator who provides the license (oracle: internal/service/fulfil.go:330-345).
     let assignedBy: string | null = null;
@@ -314,7 +406,7 @@ export class FulfilmentService {
         })
         .returning('id');
       const aid = Number(row.id);
-      await trx('license_requests').where({ id }).update({
+      await this.transition(trx, id, {
         status: 'ASSIGNED',
         license_at: now,
         completed_at: now,
@@ -357,14 +449,12 @@ export class FulfilmentService {
       await trx('buffer_entries')
         .where({ request_id: id, status: 'PENDING' })
         .update({ status: 'DONE', resolved_at: now });
-      await trx('license_requests')
-        .where({ id })
-        .update({
-          status: 'QUEUED',
-          reserved_at: null,
-          queued_at: trx.raw('coalesce(queued_at, ?)', [now]),
-          updated_at: now,
-        });
+      await this.transition(trx, id, {
+        status: 'QUEUED',
+        reserved_at: null,
+        queued_at: trx.raw('coalesce(queued_at, ?)', [now]),
+        updated_at: now,
+      });
     });
     const waiting = await this.knex('queue_entries')
       .where({ status: 'WAITING' })
@@ -414,22 +504,18 @@ export class FulfilmentService {
         await trx('buffer_entries')
           .where({ request_id: id, status: 'PENDING' })
           .update({ status: 'ABANDONED', resolved_at: now });
-        await trx('license_requests')
-          .where({ id })
-          .update({
-            status: 'FAILED',
-            completed_at: now,
-            failure_reason: `${stage}: retries exhausted after ${n} attempts (${error})`,
-            updated_at: now,
-          });
+        await this.transition(trx, id, {
+          status: 'FAILED',
+          completed_at: now,
+          failure_reason: `${stage}: retries exhausted after ${n} attempts (${error})`,
+          updated_at: now,
+        });
       } else {
-        await trx('license_requests')
-          .where({ id })
-          .update({
-            status: 'BUFFERED',
-            buffered_at: trx.raw('coalesce(buffered_at, ?)', [now]),
-            updated_at: now,
-          });
+        await this.transition(trx, id, {
+          status: 'BUFFERED',
+          buffered_at: trx.raw('coalesce(buffered_at, ?)', [now]),
+          updated_at: now,
+        });
       }
       return n;
     });
@@ -468,16 +554,14 @@ export class FulfilmentService {
       );
     }
     await this.knex.transaction(async trx => {
-      await trx('license_requests')
-        .where({ id })
-        .update({
-          status: 'FAILED',
-          completed_at: now,
-          failure_reason: `${stage}: ${
-            cause instanceof Error ? cause.message : String(cause)
-          }`,
-          updated_at: now,
-        });
+      await this.transition(trx, id, {
+        status: 'FAILED',
+        completed_at: now,
+        failure_reason: `${stage}: ${
+          cause instanceof Error ? cause.message : String(cause)
+        }`,
+        updated_at: now,
+      });
       await trx('buffer_entries')
         .where({ request_id: id, status: 'PENDING' })
         .update({ status: 'ABANDONED', resolved_at: now });
