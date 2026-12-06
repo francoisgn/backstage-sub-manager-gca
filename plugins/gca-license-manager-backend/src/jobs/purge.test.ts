@@ -1,0 +1,194 @@
+import { mockServices } from '@backstage/backend-test-utils';
+import {
+  createDatabaseAuditLog,
+  createSimulatedCloudIdentityGroupsClient,
+} from '@belayline/backstage-plugin-gcp-core-node';
+import {
+  createTestDatabase,
+  describeWithDatabase,
+  TestDatabase,
+} from '../__testUtils__/testDatabase';
+import { applyMigrations } from '../database/migrations';
+import { ProcurementError } from '../procurement/client';
+import { SimulatedProcurement } from '../procurement/simulator';
+import { createGroupsCredentials } from '../service/credentials';
+import { LicenseRemoval } from '../service/removal';
+import { createPurgeJob } from './purge';
+
+const now = new Date('2030-03-10T09:00:00Z');
+const DAY = 24 * 60 * 60 * 1000;
+const GROUP = 'gca-users@example.com';
+const ago = (days: number) => new Date(now.getTime() - days * DAY);
+const ctx = {
+  trigger: 'SCHEDULER' as const,
+  logger: mockServices.logger.mock(),
+};
+
+// Behavioural oracle: internal/service/purge.go:22-98, internal/service/admin.go:346-418,
+// internal/service/service_test.go:282-325 (TestPurge) and admin_reservation_test.go:50-80 at 1cb8855.
+describeWithDatabase('purge job (PostgreSQL 16 + simulator)', () => {
+  let db: TestDatabase;
+  beforeEach(async () => {
+    db = await createTestDatabase();
+    await applyMigrations(db.knex);
+  });
+  afterEach(async () => {
+    await db.drop();
+  });
+
+  async function setup(opts: { shadowMode?: boolean; current?: boolean } = {}) {
+    const procurement = new SimulatedProcurement({
+      billingAccountId: 'AAAAAA-BBBBBB-CCCCCC',
+      seats: 5,
+      now: () => now,
+    });
+    const [order] = await procurement.listOrders('JOB');
+    if (opts.current !== false) {
+      await db.knex('subscriptions').insert({
+        id: order.name,
+        state: 'ACTIVE',
+        is_current: true,
+        seats_total: 5,
+      });
+    }
+    const groups = createSimulatedCloudIdentityGroupsClient({ [GROUP]: [] });
+    const credentials = createGroupsCredentials(groups, [GROUP]);
+    const removal = new LicenseRemoval({
+      knex: db.knex,
+      procurement,
+      credentials,
+      audit: createDatabaseAuditLog({ knex: db.knex, table: 'gca_audit_log' }),
+      logger: mockServices.logger.mock(),
+      shadowMode: opts.shadowMode ?? false,
+      now: () => now,
+    });
+    const freed = jest.fn();
+    const job = createPurgeJob({
+      knex: db.knex,
+      procurement,
+      removal,
+      unusedDays: 7,
+      shadowMode: opts.shadowMode ?? false,
+      now: () => now,
+      onSeatsFreed: freed,
+    });
+    /** A license granted `days` ago for `durationDays`, in Google and in the database. */
+    const grant = async (
+      email: string,
+      days: number,
+      durationDays: number,
+      extra: Record<string, unknown> = {},
+    ) => {
+      await procurement.assign(order.name, [email], 'JOB');
+      await groups.addMember(GROUP, email);
+      const [{ id }] = await db
+        .knex('license_assignments')
+        .insert({
+          user_email: email,
+          subscription_id: order.name,
+          source: 'AUTO',
+          duration_code: '1M',
+          assigned_at: ago(days),
+          expires_at: new Date(ago(days).getTime() + durationDays * DAY),
+          ...extra,
+        })
+        .returning('id');
+      return Number(id);
+    };
+    const active = async (email: string) =>
+      db.knex('license_assignments').where({ user_email: email }).first();
+    const licensed = async () =>
+      (await procurement.enumerateLicensedUsers(order.name, 'JOB')).map(
+        u => u.email,
+      );
+    return { job, grant, active, licensed, freed, groups, procurement };
+  }
+
+  it('removes the expired and the unused licenses, keeps the used one (TestPurge)', async () => {
+    const s = await setup();
+    await s.grant('active.user@example.com', 8, 30);
+    await s.grant('lazy.idle@example.com', 8, 30);
+    await s.grant('short.user@example.com', 8, 7);
+    const summary = await s.job(ctx);
+    expect(summary).toEqual({ expired: 1, unused: 1, failed: 0 });
+    expect(await s.active('active.user@example.com')).toMatchObject({
+      ended_at: null,
+    });
+    expect(await s.active('lazy.idle@example.com')).toMatchObject({
+      end_reason: 'UNUSED',
+      ended_by: 'system:purge',
+    });
+    expect(await s.active('short.user@example.com')).toMatchObject({
+      end_reason: 'EXPIRED',
+    });
+    expect(await s.licensed()).toEqual(['active.user@example.com']);
+    expect(await s.groups.isMember(GROUP, 'lazy.idle@example.com')).toBe(false);
+    expect(s.freed).toHaveBeenCalledTimes(1);
+    const audit = await db
+      .knex('gca_audit_log')
+      .where({ action: 'license.remove' })
+      .orderBy('target');
+    expect(audit.map(a => [a.target, a.reason])).toEqual([
+      ['lazy.idle@example.com', 'UNUSED'],
+      ['short.user@example.com', 'EXPIRED'],
+    ]);
+  });
+
+  it('keeps an idle admin reservation but still removes it at expiry', async () => {
+    const s = await setup();
+    await s.grant('kept.idle@example.com', 8, 30, { admin_reserved: true });
+    await s.grant('ended.idle@example.com', 31, 30, { admin_reserved: true });
+    expect(await s.job(ctx)).toEqual({ expired: 1, unused: 0, failed: 0 });
+    expect(await s.active('kept.idle@example.com')).toMatchObject({
+      ended_at: null,
+    });
+  });
+
+  it('counts the idle days from the order switch, not the first assignment', async () => {
+    const s = await setup();
+    await s.grant('moved.idle@example.com', 20, 90, { migrated_at: ago(2) });
+    expect(await s.job(ctx)).toEqual({ expired: 0, unused: 0, failed: 0 });
+  });
+
+  it('leaves the license active when Google refuses the removal, retried next run', async () => {
+    const s = await setup();
+    await s.grant('lazy.idle@example.com', 8, 30);
+    jest
+      .spyOn(s.procurement, 'unassign')
+      .mockRejectedValueOnce(
+        new ProcurementError('licensePool.unassign', 'HTTP_5XX', 503),
+      );
+    expect(await s.job(ctx)).toEqual({ expired: 0, unused: 0, failed: 1 });
+    expect(await s.active('lazy.idle@example.com')).toMatchObject({
+      ended_at: null,
+    });
+    expect(s.freed).not.toHaveBeenCalled();
+    expect(await s.job(ctx)).toEqual({ expired: 0, unused: 1, failed: 0 });
+  });
+
+  it('removes nothing in shadow mode and reports what it skipped', async () => {
+    const s = await setup({ shadowMode: true });
+    await s.grant('lazy.idle@example.com', 8, 30);
+    await s.grant('short.user@example.com', 8, 7);
+    expect(await s.job(ctx)).toEqual({
+      expired: 0,
+      unused: 0,
+      failed: 0,
+      shadowSkipped: 2,
+    });
+    expect(await s.licensed()).toHaveLength(2);
+    expect(await s.active('lazy.idle@example.com')).toMatchObject({
+      ended_at: null,
+    });
+    expect(s.freed).not.toHaveBeenCalled();
+    const skipped = await db
+      .knex('gca_audit_log')
+      .where({ action: 'license.unassign', dry_run: true });
+    expect(skipped.length).toBeGreaterThan(0);
+  });
+
+  it('does nothing before the first subscription refresh', async () => {
+    const s = await setup({ current: false });
+    expect(await s.job(ctx)).toEqual({ skipped: 'no current subscription' });
+  });
+});
