@@ -182,12 +182,27 @@ export class FulfilmentService {
     const req = await this.claim(requestId);
     if (!req) throw new RequestClaimError(requestId);
     try {
+      this.checkTarget(req, opts.actor);
       return await this.fulfil(req, opts);
     } finally {
       await this.knex('license_requests')
         .where({ id: requestId })
         .update({ processing_until: null });
     }
+  }
+
+  /**
+   * Defect class 5: a self-service request (directory OK, no decision) is granted only to the account that asked for
+   * it; granting it on someone else's behalf needs an approval. Jobs (no actor) serve requests already validated.
+   */
+  private checkTarget(req: RequestRow, actor: string | undefined) {
+    if (actor === undefined || req.decision === 'APPROVED') return;
+    if (req.status !== 'DRAFT') return;
+    if (actor.trim().toLowerCase() !== req.user_email.trim().toLowerCase())
+      throw new GcpCoreError(
+        'FORBIDDEN',
+        'a license for another account needs an administrator approval',
+      );
   }
 
   /**

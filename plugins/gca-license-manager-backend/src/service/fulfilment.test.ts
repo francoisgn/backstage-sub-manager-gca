@@ -215,6 +215,25 @@ describeWithDatabase('FulfilmentService (PostgreSQL 16 + simulators)', () => {
     ).toBe('ASSIGNED');
   });
 
+  // Defect class 5: the target account is checked on every grant.
+  it('refuses to grant a self-service request to anyone but its owner without an approval', async () => {
+    const { service, procurement, draft, request } = await setup();
+    const assign = jest.spyOn(procurement, 'assign');
+    const id = await draft('jane.doe@example.com');
+    await expect(
+      service.submit(id, { actor: 'someone.else@example.com' }),
+    ).rejects.toMatchObject({ code: 'FORBIDDEN' });
+    expect(assign).not.toHaveBeenCalled();
+    expect(await request(id)).toMatchObject({
+      status: 'DRAFT',
+      reserved_at: null,
+      processing_until: null,
+    });
+    expect(
+      (await service.submit(id, { actor: 'Jane.Doe@example.com' })).outcome,
+    ).toBe('ASSIGNED');
+  });
+
   // Defect class 4: a freed seat belongs to the head of the waiting list, not to a newcomer.
   it('queues a new request behind the waiting list even when a seat is free', async () => {
     const { service, procurement, order, draft } = await setup({ seats: 1 });
