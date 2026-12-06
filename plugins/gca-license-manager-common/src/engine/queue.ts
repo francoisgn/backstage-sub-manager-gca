@@ -11,7 +11,11 @@ export interface QueueEntry {
 
 /** Serving order: `priority DESC, enqueued_at ASC, id ASC`. */
 export function compareQueueEntries(a: QueueEntry, b: QueueEntry): number {
-  return b.priority - a.priority || a.enqueuedAt.getTime() - b.enqueuedAt.getTime() || a.id - b.id;
+  return (
+    b.priority - a.priority ||
+    a.enqueuedAt.getTime() - b.enqueuedAt.getTime() ||
+    a.id - b.id
+  );
 }
 
 /** The entries in serving order (a copy). */
@@ -20,8 +24,13 @@ export function sortQueue<T extends QueueEntry>(entries: readonly T[]): T[] {
 }
 
 /** The 1-based position of each waiting user and the queue depth (oracle: internal/store/queue_buffer.go:29-33). */
-export function queuePositions(entries: readonly QueueEntry[]): { positions: Map<string, number>; depth: number } {
+export function queuePositions(entries: readonly QueueEntry[]): {
+  positions: Map<string, number>;
+  depth: number;
+} {
   const positions = new Map<string, number>();
-  sortQueue(entries).forEach((entry, i) => positions.set(entry.userEmail, i + 1));
+  sortQueue(entries).forEach((entry, i) =>
+    positions.set(entry.userEmail, i + 1),
+  );
   return { positions, depth: entries.length };
 }

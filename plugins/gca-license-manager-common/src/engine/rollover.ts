@@ -16,15 +16,23 @@ export interface RolloverLicense {
 }
 
 function reservedBefore(a: RolloverLicense, b: RolloverLicense): number {
-  const at = (x: RolloverLicense) => (x.adminReservedAt ?? x.assignedAt).getTime();
-  return at(a) - at(b) || a.assignedAt.getTime() - b.assignedAt.getTime() || a.id - b.id;
+  const at = (x: RolloverLicense) =>
+    (x.adminReservedAt ?? x.assignedAt).getTime();
+  return (
+    at(a) - at(b) ||
+    a.assignedAt.getTime() - b.assignedAt.getTime() ||
+    a.id - b.id
+  );
 }
 
 /**
  * Keep order: admin reservations first (oldest reservation first), then used licenses by most recent usage (the
  * freshest of the stored usage and Google's usage on the old pool), then never-used licenses, newest first.
  */
-export function rolloverOrder<T extends RolloverLicense>(licenses: readonly T[], googleUsage: ReadonlyMap<string, Date>): T[] {
+export function rolloverOrder<T extends RolloverLicense>(
+  licenses: readonly T[],
+  googleUsage: ReadonlyMap<string, Date>,
+): T[] {
   const usage = (l: RolloverLicense) => {
     const g = googleUsage.get(l.userEmail)?.getTime() ?? 0;
     const s = l.lastUsageAt?.getTime() ?? 0;
@@ -91,9 +99,13 @@ export function planRollover<T extends RolloverLicense>(
     toAssign,
     requeue: overflow.map(license => ({
       license,
-      priority: license.adminReserved ? PRIORITY_ADMIN_RESERVATION : PRIORITY_ROLLOVER,
+      priority: license.adminReserved
+        ? PRIORITY_ADMIN_RESERVATION
+        : PRIORITY_ROLLOVER,
     })),
-    requeuedAdminReserved: overflow.filter(l => l.adminReserved).map(l => l.userEmail),
+    requeuedAdminReserved: overflow
+      .filter(l => l.adminReserved)
+      .map(l => l.userEmail),
     shadowPending: [],
   };
 }

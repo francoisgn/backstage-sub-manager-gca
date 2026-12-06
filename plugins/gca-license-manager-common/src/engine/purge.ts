@@ -27,9 +27,18 @@ type Usage = Date | null | undefined;
  * would be removed in bulk right after a switch. Accepted consequence: a switch restarts every unused counter
  * (oracle: internal/service/purge.go:118-127).
  */
-export function lastActivity(license: PurgeLicense, googleUsage?: Usage, providerUsage?: Usage): Date {
+export function lastActivity(
+  license: PurgeLicense,
+  googleUsage?: Usage,
+  providerUsage?: Usage,
+): Date {
   let last = license.assignedAt;
-  for (const t of [license.migratedAt, license.lastUsageAt, googleUsage, providerUsage]) {
+  for (const t of [
+    license.migratedAt,
+    license.lastUsageAt,
+    googleUsage,
+    providerUsage,
+  ]) {
     if (t && t.getTime() > last.getTime()) last = t;
   }
   return last;
@@ -48,7 +57,12 @@ export function purgeReason(
   providerUsage?: Usage,
 ): Extract<EndReason, 'EXPIRED' | 'UNUSED'> | null {
   if (license.expiresAt.getTime() <= now.getTime()) return 'EXPIRED';
-  if (!license.adminReserved && now.getTime() - lastActivity(license, googleUsage, providerUsage).getTime() >= unusedMs) {
+  if (
+    !license.adminReserved &&
+    now.getTime() -
+      lastActivity(license, googleUsage, providerUsage).getTime() >=
+      unusedMs
+  ) {
     return 'UNUSED';
   }
   return null;

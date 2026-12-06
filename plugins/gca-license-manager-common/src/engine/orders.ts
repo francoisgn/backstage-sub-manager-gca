@@ -20,7 +20,11 @@ export interface ProcurementLineItem {
   lineItemInfo?: {
     /** `services/{service}/standardOffers/{offer}` or `billingAccounts/{ba}/offers/{offer}`. */
     offer?: string;
-    subscription?: { startTime?: string; endTime?: string; autoRenewalEnabled?: boolean };
+    subscription?: {
+      startTime?: string;
+      endTime?: string;
+      autoRenewalEnabled?: boolean;
+    };
   };
 }
 
@@ -61,7 +65,8 @@ export function flattenOrder(raw: ProcurementOrder): Order {
     for (const li of items) {
       const info = li.lineItemInfo;
       if (!info) continue;
-      if (info.offer && !out.offers.includes(info.offer)) out.offers.push(info.offer);
+      if (info.offer && !out.offers.includes(info.offer))
+        out.offers.push(info.offer);
       const sub = info.subscription;
       if (!sub || dated || !datable) continue;
       dated = true;
@@ -109,20 +114,34 @@ export function isGcaOrder(order: Order, detection: OrderDetection): boolean {
     });
   }
   if (!detection.orderMatchPattern) return false;
-  return new RegExp(detection.orderMatchPattern, 'i').test(`${order.offers.join(' ')} ${order.displayName}`);
+  return new RegExp(detection.orderMatchPattern, 'i').test(
+    `${order.offers.join(' ')} ${order.displayName}`,
+  );
 }
 
 export type SubscriptionState = 'ACTIVE' | 'INACTIVE' | 'CANCELLED';
 
 /** ACTIVE when the window covers `now` and the pool has seats; CANCELLED when every line item is cancelled. */
-export function subscriptionState(order: Order, pool: { total: number } | null, now: Date): SubscriptionState {
+export function subscriptionState(
+  order: Order,
+  pool: { total: number } | null,
+  now: Date,
+): SubscriptionState {
   if (order.cancelled) return 'CANCELLED';
-  return isOrderActiveAt(order, now) && pool !== null && pool.total > 0 ? 'ACTIVE' : 'INACTIVE';
+  return isOrderActiveAt(order, now) && pool !== null && pool.total > 0
+    ? 'ACTIVE'
+    : 'INACTIVE';
 }
 
 /** The seat count shown in the history: the pool total while active, else the last one known. */
-export function lastKnownSeats(previous: number | null, state: SubscriptionState, pool: { total: number } | null): number | null {
-  return state === 'ACTIVE' && pool !== null && pool.total > 0 ? pool.total : previous;
+export function lastKnownSeats(
+  previous: number | null,
+  state: SubscriptionState,
+  pool: { total: number } | null,
+): number | null {
+  return state === 'ACTIVE' && pool !== null && pool.total > 0
+    ? pool.total
+    : previous;
 }
 
 export interface SubscriptionCandidate {
@@ -144,13 +163,20 @@ export function pickSubscription(
   const active = candidates
     .filter(c => c.state === 'ACTIVE')
     .sort((a, b) => {
-      if (a.start && b.start && a.start.getTime() !== b.start.getTime()) return b.start.getTime() - a.start.getTime();
+      if (a.start && b.start && a.start.getTime() !== b.start.getTime())
+        return b.start.getTime() - a.start.getTime();
       return b.seatsTotal - a.seatsTotal;
     });
   const best = active[0];
   const newer = (a: SubscriptionCandidate, b: SubscriptionCandidate) =>
-    a.id !== b.id && a.start !== null && (b.start === null || a.start.getTime() > b.start.getTime());
-  if (current === null || current.state !== 'ACTIVE' || (best && newer(best, current))) {
+    a.id !== b.id &&
+    a.start !== null &&
+    (b.start === null || a.start.getTime() > b.start.getTime());
+  if (
+    current === null ||
+    current.state !== 'ACTIVE' ||
+    (best && newer(best, current))
+  ) {
     if (best) return { switchTo: best.id, noActiveSubscription: false };
     return { noActiveSubscription: current !== null };
   }

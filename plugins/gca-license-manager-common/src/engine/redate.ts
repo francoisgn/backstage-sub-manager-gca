@@ -102,7 +102,12 @@ export function purgeProjection(
   const horizon = REDATE_PROJECTION_DAYS * DAY_MS;
   for (const license of active) {
     for (let offset = 0; offset <= horizon; offset += purgeEveryMs) {
-      const reason = purgeReason(license, null, new Date(now.getTime() + offset), unusedMs);
+      const reason = purgeReason(
+        license,
+        null,
+        new Date(now.getTime() + offset),
+        unusedMs,
+      );
       if (!reason) continue;
       const day = Math.ceil(offset / DAY_MS);
       if (reason === 'EXPIRED') days[day].expired++;
@@ -153,12 +158,20 @@ export function planRedate(
       report.withoutGrant++;
       return;
     }
-    if (same(a.assignedAt, g.assignedAt) && same(a.expiresAt, g.expiresAt) && a.duration === g.duration) {
+    if (
+      same(a.assignedAt, g.assignedAt) &&
+      same(a.expiresAt, g.expiresAt) &&
+      a.duration === g.duration
+    ) {
       report.unchanged++;
       return;
     }
     report.changed++;
-    Object.assign(redated[i], { assignedAt: g.assignedAt, expiresAt: g.expiresAt, duration: g.duration });
+    Object.assign(redated[i], {
+      assignedAt: g.assignedAt,
+      expiresAt: g.expiresAt,
+      duration: g.duration,
+    });
     const change: RedateChange = {
       id: a.id,
       userEmail: a.userEmail,
@@ -204,6 +217,11 @@ export function planRedate(
  * The apply re-plans from current data and refuses when the number of changes differs from the dry run the
  * administrator confirmed (oracle: internal/service/redate.go:151-163).
  */
-export function checkRedateApply(currentChanges: number, expected: number): { ok: true } | { ok: false; message: string } {
-  return currentChanges === expected ? { ok: true } : { ok: false, message: REDATE_STALE };
+export function checkRedateApply(
+  currentChanges: number,
+  expected: number,
+): { ok: true } | { ok: false; message: string } {
+  return currentChanges === expected
+    ? { ok: true }
+    : { ok: false, message: REDATE_STALE };
 }

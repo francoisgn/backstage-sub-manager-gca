@@ -9,7 +9,12 @@ import { RequestStatus } from './domain';
 /** A non-buffered reservation older than this is a crashed process and is ignored. */
 export const STALE_RESERVATION_MS = 15 * 60 * 1000;
 
-const IN_FLIGHT: readonly RequestStatus[] = ['DRAFT', 'QUEUED', 'PENDING_ADMIN', 'DIRECTORY_KO'];
+const IN_FLIGHT: readonly RequestStatus[] = [
+  'DRAFT',
+  'QUEUED',
+  'PENDING_ADMIN',
+  'DIRECTORY_KO',
+];
 
 export interface SeatReservation {
   requestId: number;
@@ -22,7 +27,10 @@ export interface SeatReservation {
 export function holdsReservation(r: SeatReservation, now: Date): boolean {
   if (r.reservedAt === null || r.licenseAt !== null) return false;
   if (r.status === 'BUFFERED') return true;
-  return IN_FLIGHT.includes(r.status) && now.getTime() - r.reservedAt.getTime() < STALE_RESERVATION_MS;
+  return (
+    IN_FLIGHT.includes(r.status) &&
+    now.getTime() - r.reservedAt.getTime() < STALE_RESERVATION_MS
+  );
 }
 
 /**
@@ -35,6 +43,8 @@ export function effectiveAvailableSeats(
   now: Date,
   excludeRequestId?: number,
 ): number {
-  const held = reservations.filter(r => r.requestId !== excludeRequestId && holdsReservation(r, now)).length;
+  const held = reservations.filter(
+    r => r.requestId !== excludeRequestId && holdsReservation(r, now),
+  ).length;
   return Math.max(0, googleAvailable - held);
 }

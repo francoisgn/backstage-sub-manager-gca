@@ -46,10 +46,18 @@ export function backportDates(
   now: Date,
 ): LicenseDates {
   if (grant) {
-    return { assignedAt: grant.assignedAt, expiresAt: grant.expiresAt, duration: grant.duration, source: 'external' };
+    return {
+      assignedAt: grant.assignedAt,
+      expiresAt: grant.expiresAt,
+      duration: grant.duration,
+      source: 'external',
+    };
   }
   const expiresAt = new Date(now.getTime() + defaultDuration.days * DAY_MS);
-  const usable = googleAssignTime !== null && googleAssignTime.getTime() > 0 && googleAssignTime.getTime() <= now.getTime();
+  const usable =
+    googleAssignTime !== null &&
+    googleAssignTime.getTime() > 0 &&
+    googleAssignTime.getTime() <= now.getTime();
   return {
     assignedAt: usable ? googleAssignTime : now,
     expiresAt,

@@ -1,5 +1,15 @@
-import { compareQueueEntries, QueueEntry, queuePositions, sortQueue } from './queue';
-import { PRIORITY_ADMIN_RESERVATION, PRIORITY_BUFFERED, PRIORITY_NORMAL, PRIORITY_ROLLOVER } from './domain';
+import {
+  compareQueueEntries,
+  QueueEntry,
+  queuePositions,
+  sortQueue,
+} from './queue';
+import {
+  PRIORITY_ADMIN_RESERVATION,
+  PRIORITY_BUFFERED,
+  PRIORITY_NORMAL,
+  PRIORITY_ROLLOVER,
+} from './domain';
 
 const at = (h: number) => new Date(Date.UTC(2026, 11, 6, h));
 const e = (id: number, priority: number, h: number): QueueEntry => ({
@@ -36,7 +46,11 @@ describe('queue order', () => {
 // oracle: internal/store/queue_buffer.go:29-33 (1-based position from the same order)
 describe('queuePositions', () => {
   it('gives each user a 1-based position and the depth', () => {
-    const { positions, depth } = queuePositions([e(1, 0, 2), e(2, 10, 3), e(3, 0, 1)]);
+    const { positions, depth } = queuePositions([
+      e(1, 0, 2),
+      e(2, 10, 3),
+      e(3, 0, 1),
+    ]);
     expect(depth).toBe(3);
     expect(positions.get('u2@example.com')).toBe(1);
     expect(positions.get('u3@example.com')).toBe(2);

@@ -18,7 +18,10 @@ export interface RecheckSchedule {
   lastCheckedAt: Date | null;
 }
 
-function calendarDay(at: Date, timeZone: string): { year: number; month: number; day: number } {
+function calendarDay(
+  at: Date,
+  timeZone: string,
+): { year: number; month: number; day: number } {
   const parts = new Intl.DateTimeFormat('en-US', {
     timeZone,
     year: 'numeric',
@@ -34,16 +37,30 @@ function calendarDay(at: Date, timeZone: string): { year: number; month: number;
  * last day of a shorter month), or after RECHECK_CATCH_UP_DAYS without a successful check; never in the first
  * RECHECK_FIRST_DAYS of a license nor twice within RECHECK_MIN_INTERVAL_DAYS.
  */
-export function isRecheckDue(license: RecheckSchedule, now: Date, timeZone: string): boolean {
+export function isRecheckDue(
+  license: RecheckSchedule,
+  now: Date,
+  timeZone: string,
+): boolean {
   const t = now.getTime();
-  if (license.assignedAt.getTime() >= t - RECHECK_FIRST_DAYS * DAY_MS) return false;
-  if (license.lastCheckedAt && license.lastCheckedAt.getTime() >= t - RECHECK_MIN_INTERVAL_DAYS * DAY_MS) return false;
+  if (license.assignedAt.getTime() >= t - RECHECK_FIRST_DAYS * DAY_MS)
+    return false;
+  if (
+    license.lastCheckedAt &&
+    license.lastCheckedAt.getTime() >= t - RECHECK_MIN_INTERVAL_DAYS * DAY_MS
+  )
+    return false;
   const today = calendarDay(now, timeZone);
   const anniversary = calendarDay(license.assignedAt, timeZone).day;
-  const lastDayOfMonth = new Date(Date.UTC(today.year, today.month, 0)).getUTCDate();
+  const lastDayOfMonth = new Date(
+    Date.UTC(today.year, today.month, 0),
+  ).getUTCDate();
   if (anniversary === today.day) return true;
   if (anniversary > today.day && today.day === lastDayOfMonth) return true;
-  return (license.lastCheckedAt ?? license.assignedAt).getTime() < t - RECHECK_CATCH_UP_DAYS * DAY_MS;
+  return (
+    (license.lastCheckedAt ?? license.assignedAt).getTime() <
+    t - RECHECK_CATCH_UP_DAYS * DAY_MS
+  );
 }
 
 export type RecheckResult = 'OK' | 'CHANGED' | 'INELIGIBLE' | 'ERROR';
@@ -59,7 +76,14 @@ export interface RecheckInput {
   adminReserved: boolean;
   baseline: RecheckBaseline;
   lookup:
-    | { found: { status: string; site?: string; businessUnit?: string; eligibilityCode?: string } }
+    | {
+        found: {
+          status: string;
+          site?: string;
+          businessUnit?: string;
+          eligibilityCode?: string;
+        };
+      }
     | { notFound: true }
     | { error: string };
   /**
@@ -82,24 +106,40 @@ export interface RecheckOutcome {
  */
 export function recheckOutcome(input: RecheckInput): RecheckOutcome {
   const { lookup } = input;
-  if ('error' in lookup) return { result: 'ERROR', driftFields: [], error: lookup.error };
+  if ('error' in lookup)
+    return { result: 'ERROR', driftFields: [], error: lookup.error };
   if (input.adminReserved) return { result: 'OK', driftFields: [] };
   if ('notFound' in lookup) {
-    return { result: 'INELIGIBLE', driftFields: [], ineligibleReason: 'Account not found in the enterprise directory.' };
+    return {
+      result: 'INELIGIBLE',
+      driftFields: [],
+      ineligibleReason: 'Account not found in the enterprise directory.',
+    };
   }
   const acc = lookup.found;
   const driftFields: RecheckOutcome['driftFields'] = [];
   const fields = [
     ['site', input.baseline.site, acc.site ?? ''],
     ['business_unit', input.baseline.businessUnit, acc.businessUnit ?? ''],
-    ['eligibility_code', input.baseline.eligibilityCode, acc.eligibilityCode ?? ''],
+    [
+      'eligibility_code',
+      input.baseline.eligibilityCode,
+      acc.eligibilityCode ?? '',
+    ],
   ] as const;
   for (const [name, baseline, current] of fields) {
     if (baseline !== null && baseline !== current) driftFields.push(name);
   }
-  if (!input.eligibility) throw new Error('recheckOutcome: the eligibility decision is required for a found account');
+  if (!input.eligibility)
+    throw new Error(
+      'recheckOutcome: the eligibility decision is required for a found account',
+    );
   if (!input.eligibility.eligible) {
-    return { result: 'INELIGIBLE', driftFields, ineligibleReason: input.eligibility.message ?? '' };
+    return {
+      result: 'INELIGIBLE',
+      driftFields,
+      ineligibleReason: input.eligibility.message ?? '',
+    };
   }
   return { result: driftFields.length > 0 ? 'CHANGED' : 'OK', driftFields };
 }

@@ -66,14 +66,20 @@ export interface EligibilityInput {
 export const EXTERNAL_ACCOUNT_MESSAGE =
   'External accounts are never approved automatically. You can escalate your request to an administrator.';
 
-const refuse = (reasonCode: EligibilityReasonCode, message: string): EligibilityDecision => ({
+const refuse = (
+  reasonCode: EligibilityReasonCode,
+  message: string,
+): EligibilityDecision => ({
   eligible: false,
   reasonCode,
   message,
 });
 
 /** Whether the local part of the e-mail ends with the suffix (oracle: internal/policy/policy.go:158-162). */
-export function isExternalEmail(email: string, suffix: string | undefined): boolean {
+export function isExternalEmail(
+  email: string,
+  suffix: string | undefined,
+): boolean {
   const s = (suffix ?? '').toLowerCase();
   const local = email.trim().toLowerCase().split('@')[0];
   return s !== '' && local.endsWith(s);
@@ -83,45 +89,75 @@ export function isExternalEmail(email: string, suffix: string | undefined): bool
 export function maskEligibilityCode(code: string): string {
   const chars = Array.from(code);
   if (chars.length < 6) return code;
-  return chars.slice(0, 2).join('') + '•'.repeat(chars.length - 4) + chars.slice(-2).join('');
+  return (
+    chars.slice(0, 2).join('') +
+    '•'.repeat(chars.length - 4) +
+    chars.slice(-2).join('')
+  );
 }
 
 /**
  * Applies the built-in rules in order: external account, directory presence, account status, code present,
  * code format, business unit, allowlist, training. The first failing rule gives the reason.
  */
-export function evaluateEligibility(policy: EligibilityPolicy, input: EligibilityInput): EligibilityDecision {
+export function evaluateEligibility(
+  policy: EligibilityPolicy,
+  input: EligibilityInput,
+): EligibilityDecision {
   const { account } = input;
   // oracle: internal/service/request.go:172-174
-  if (isExternalEmail(input.email, policy.externalEmailSuffix) || account?.isExternal === true) {
+  if (
+    isExternalEmail(input.email, policy.externalEmailSuffix) ||
+    account?.isExternal === true
+  ) {
     return refuse('EXTERNAL_ACCOUNT', EXTERNAL_ACCOUNT_MESSAGE);
   }
   // oracle: internal/service/request.go:161-162
   if (account === null) {
-    return refuse('ACCOUNT_NOT_FOUND', 'Your account was not found in the enterprise directory.');
+    return refuse(
+      'ACCOUNT_NOT_FOUND',
+      'Your account was not found in the enterprise directory.',
+    );
   }
   // oracle: internal/policy/policy.go:276-278
   if (!policy.allowedAccountStatuses.includes(account.status)) {
-    return refuse('ACCOUNT_STATUS', `Your directory account status is ${JSON.stringify(account.status)}.`);
+    return refuse(
+      'ACCOUNT_STATUS',
+      `Your directory account status is ${JSON.stringify(account.status)}.`,
+    );
   }
   const code = account.eligibilityCode ?? '';
   // oracle: internal/policy/policy.go:279-281
   if (code.trim() === '') {
-    return refuse('CODE_MISSING', 'No eligibility code is set on your directory profile.');
+    return refuse(
+      'CODE_MISSING',
+      'No eligibility code is set on your directory profile.',
+    );
   }
   // oracle: internal/policy/policy.go:282-284
   if (policy.codePattern && !new RegExp(policy.codePattern).test(code)) {
-    return refuse('CODE_FORMAT', 'The eligibility code on your directory profile has an unexpected format.');
+    return refuse(
+      'CODE_FORMAT',
+      'The eligibility code on your directory profile has an unexpected format.',
+    );
   }
   // oracle: internal/policy/policy.go:285-287
-  if (policy.allowedBusinessUnits.length > 0 && !policy.allowedBusinessUnits.includes(account.businessUnit ?? '')) {
-    return refuse('BUSINESS_UNIT', 'Your business unit is not eligible for automatic approval.');
+  if (
+    policy.allowedBusinessUnits.length > 0 &&
+    !policy.allowedBusinessUnits.includes(account.businessUnit ?? '')
+  ) {
+    return refuse(
+      'BUSINESS_UNIT',
+      'Your business unit is not eligible for automatic approval.',
+    );
   }
   // oracle: internal/service/request.go:180-185
   if (!input.codeAllowed) {
     return refuse(
       'CODE_NOT_ALLOWED',
-      `Your eligibility code (${maskEligibilityCode(code)}) is not in the list of codes authorized for automatic approval.`,
+      `Your eligibility code (${maskEligibilityCode(
+        code,
+      )}) is not in the list of codes authorized for automatic approval.`,
     );
   }
   // spec §5 step 2 and §8.2 (no oracle rule: the oracle has no training attestation)

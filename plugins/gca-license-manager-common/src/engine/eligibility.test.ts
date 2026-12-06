@@ -21,7 +21,9 @@ const account = (over: Partial<DirectoryAccount> = {}): DirectoryAccount => ({
   ...over,
 });
 
-const input = (over: Partial<Parameters<typeof evaluateEligibility>[1]> = {}) => ({
+const input = (
+  over: Partial<Parameters<typeof evaluateEligibility>[1]> = {},
+) => ({
   email: 'jane.doe@example.com',
   account: account(),
   codeAllowed: true,
@@ -61,9 +63,12 @@ describe('evaluateEligibility', () => {
   });
 
   it('honours the explicit external flag of the directory (spec §8.1 isExternal)', () => {
-    expect(evaluateEligibility(policy, input({ account: account({ isExternal: true }) })).reasonCode).toBe(
-      'EXTERNAL_ACCOUNT',
-    );
+    expect(
+      evaluateEligibility(
+        policy,
+        input({ account: account({ isExternal: true }) }),
+      ).reasonCode,
+    ).toBe('EXTERNAL_ACCOUNT');
   });
 
   it('ignores the suffix rule when no suffix is configured', () => {
@@ -85,14 +90,46 @@ describe('evaluateEligibility', () => {
 
   // oracle: internal/policy/policy_test.go:59-70 and policy.go:275-290 (rule order and messages)
   it.each<[string, Partial<DirectoryAccount>, string, string]>([
-    ['status KO', { status: 'KO' }, 'ACCOUNT_STATUS', 'Your directory account status is "KO".'],
-    ['empty code', { eligibilityCode: '' }, 'CODE_MISSING', 'No eligibility code is set on your directory profile.'],
-    ['blank code', { eligibilityCode: '  ' }, 'CODE_MISSING', 'No eligibility code is set on your directory profile.'],
-    ['no code', { eligibilityCode: undefined }, 'CODE_MISSING', 'No eligibility code is set on your directory profile.'],
-    ['bad format', { eligibilityCode: 'zz' }, 'CODE_FORMAT', 'The eligibility code on your directory profile has an unexpected format.'],
-    ['business unit', { businessUnit: '999' }, 'BUSINESS_UNIT', 'Your business unit is not eligible for automatic approval.'],
+    [
+      'status KO',
+      { status: 'KO' },
+      'ACCOUNT_STATUS',
+      'Your directory account status is "KO".',
+    ],
+    [
+      'empty code',
+      { eligibilityCode: '' },
+      'CODE_MISSING',
+      'No eligibility code is set on your directory profile.',
+    ],
+    [
+      'blank code',
+      { eligibilityCode: '  ' },
+      'CODE_MISSING',
+      'No eligibility code is set on your directory profile.',
+    ],
+    [
+      'no code',
+      { eligibilityCode: undefined },
+      'CODE_MISSING',
+      'No eligibility code is set on your directory profile.',
+    ],
+    [
+      'bad format',
+      { eligibilityCode: 'zz' },
+      'CODE_FORMAT',
+      'The eligibility code on your directory profile has an unexpected format.',
+    ],
+    [
+      'business unit',
+      { businessUnit: '999' },
+      'BUSINESS_UNIT',
+      'Your business unit is not eligible for automatic approval.',
+    ],
   ])('refuses on %s', (_name, over, reasonCode, message) => {
-    expect(evaluateEligibility(policy, input({ account: account(over) }))).toEqual({
+    expect(
+      evaluateEligibility(policy, input({ account: account(over) })),
+    ).toEqual({
       eligible: false,
       reasonCode,
       message,
@@ -100,7 +137,10 @@ describe('evaluateEligibility', () => {
   });
 
   it('checks the status before the code (oracle policy.go:276 then 279)', () => {
-    const d = evaluateEligibility(policy, input({ account: account({ status: 'KO', eligibilityCode: '' }) }));
+    const d = evaluateEligibility(
+      policy,
+      input({ account: account({ status: 'KO', eligibilityCode: '' }) }),
+    );
     expect(d.reasonCode).toBe('ACCOUNT_STATUS');
   });
 
@@ -132,7 +172,9 @@ describe('evaluateEligibility', () => {
   });
 
   it('refuses when training is required and not attested (spec §5 step 2, §8.2)', () => {
-    expect(evaluateEligibility(policy, input({ trainingCompleted: false }))).toEqual({
+    expect(
+      evaluateEligibility(policy, input({ trainingCompleted: false })),
+    ).toEqual({
       eligible: false,
       reasonCode: 'TRAINING_MISSING',
       message: 'The required training is not attested.',

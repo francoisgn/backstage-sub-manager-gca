@@ -7,20 +7,35 @@ const utc = (s: string) => new Date(`${s}Z`);
 describe('isRecheckDue', () => {
   const tz = 'UTC';
   it('is due on the anniversary day of the assignment', () => {
-    const lic = { assignedAt: utc('2026-01-15T10:00:00'), lastCheckedAt: utc('2026-11-15T02:30:00') };
+    const lic = {
+      assignedAt: utc('2026-01-15T10:00:00'),
+      lastCheckedAt: utc('2026-11-15T02:30:00'),
+    };
     expect(isRecheckDue(lic, utc('2026-12-15T02:30:00'), tz)).toBe(true);
     expect(isRecheckDue(lic, utc('2026-12-14T02:30:00'), tz)).toBe(false);
   });
   it('checks licenses of the 29th-31st on the last day of a shorter month', () => {
-    const lic = { assignedAt: utc('2026-01-31T10:00:00'), lastCheckedAt: utc('2027-01-31T02:30:00') };
+    const lic = {
+      assignedAt: utc('2026-01-31T10:00:00'),
+      lastCheckedAt: utc('2027-01-31T02:30:00'),
+    };
     expect(isRecheckDue(lic, utc('2027-02-28T02:30:00'), tz)).toBe(true);
     expect(isRecheckDue(lic, utc('2027-02-27T02:30:00'), tz)).toBe(false);
   });
   it('catches up after 35 days without a successful check', () => {
-    const lic = { assignedAt: utc('2026-01-15T10:00:00'), lastCheckedAt: utc('2026-11-15T02:30:00') };
+    const lic = {
+      assignedAt: utc('2026-01-15T10:00:00'),
+      lastCheckedAt: utc('2026-11-15T02:30:00'),
+    };
     const at = new Date(lic.lastCheckedAt.getTime() + 35 * DAY_MS + 1);
     expect(isRecheckDue(lic, at, tz)).toBe(true);
-    expect(isRecheckDue(lic, new Date(lic.lastCheckedAt.getTime() + 35 * DAY_MS), tz)).toBe(false);
+    expect(
+      isRecheckDue(
+        lic,
+        new Date(lic.lastCheckedAt.getTime() + 35 * DAY_MS),
+        tz,
+      ),
+    ).toBe(false);
   });
   it('catches up from the assignment date when never checked', () => {
     const lic = { assignedAt: utc('2026-10-01T10:00:00'), lastCheckedAt: null };
@@ -32,25 +47,49 @@ describe('isRecheckDue', () => {
   });
   it('never checks twice within 20 days', () => {
     // assigned the 31st: due on Feb 28, checked; Mar 3 would be within 20 days
-    const lic = { assignedAt: utc('2026-01-31T10:00:00'), lastCheckedAt: utc('2026-12-20T02:30:00') };
+    const lic = {
+      assignedAt: utc('2026-01-31T10:00:00'),
+      lastCheckedAt: utc('2026-12-20T02:30:00'),
+    };
     expect(isRecheckDue(lic, utc('2026-12-31T02:30:00'), tz)).toBe(false);
   });
   it('reads the day of month in the configured time zone', () => {
     // 23:30 UTC on the 14th is the 15th in Paris
-    const lic = { assignedAt: utc('2026-01-14T23:30:00'), lastCheckedAt: utc('2026-11-15T02:30:00') };
-    expect(isRecheckDue(lic, utc('2026-12-15T01:30:00'), 'Europe/Paris')).toBe(true);
+    const lic = {
+      assignedAt: utc('2026-01-14T23:30:00'),
+      lastCheckedAt: utc('2026-11-15T02:30:00'),
+    };
+    expect(isRecheckDue(lic, utc('2026-12-15T01:30:00'), 'Europe/Paris')).toBe(
+      true,
+    );
     expect(isRecheckDue(lic, utc('2026-12-15T01:30:00'), 'UTC')).toBe(false);
   });
 });
 
 // oracle: internal/service/recheck.go:80-126
 describe('recheckOutcome', () => {
-  const baseline = { site: 'S1', businessUnit: '412', eligibilityCode: 'a3f09c1e' };
-  const current = { status: 'OK', site: 'S1', businessUnit: '412', eligibilityCode: 'a3f09c1e' };
+  const baseline = {
+    site: 'S1',
+    businessUnit: '412',
+    eligibilityCode: 'a3f09c1e',
+  };
+  const current = {
+    status: 'OK',
+    site: 'S1',
+    businessUnit: '412',
+    eligibilityCode: 'a3f09c1e',
+  };
   const eligible = { eligible: true };
 
   it('is OK when nothing changed and the user is still eligible', () => {
-    expect(recheckOutcome({ adminReserved: false, baseline, lookup: { found: current }, eligibility: eligible })).toEqual({
+    expect(
+      recheckOutcome({
+        adminReserved: false,
+        baseline,
+        lookup: { found: current },
+        eligibility: eligible,
+      }),
+    ).toEqual({
       result: 'OK',
       driftFields: [],
     });
@@ -59,10 +98,15 @@ describe('recheckOutcome', () => {
     const out = recheckOutcome({
       adminReserved: false,
       baseline,
-      lookup: { found: { ...current, site: 'S2', eligibilityCode: 'b3f09c1e' } },
+      lookup: {
+        found: { ...current, site: 'S2', eligibilityCode: 'b3f09c1e' },
+      },
       eligibility: eligible,
     });
-    expect(out).toEqual({ result: 'CHANGED', driftFields: ['site', 'eligibility_code'] });
+    expect(out).toEqual({
+      result: 'CHANGED',
+      driftFields: ['site', 'eligibility_code'],
+    });
   });
   it('has no drift on a missing baseline value (it adopts the current one)', () => {
     const out = recheckOutcome({
@@ -78,23 +122,39 @@ describe('recheckOutcome', () => {
       adminReserved: false,
       baseline,
       lookup: { found: { ...current, site: 'S2' } },
-      eligibility: { eligible: false, message: 'Your business unit is not eligible for automatic approval.' },
+      eligibility: {
+        eligible: false,
+        message: 'Your business unit is not eligible for automatic approval.',
+      },
     });
     expect(out).toEqual({
       result: 'INELIGIBLE',
       driftFields: ['site'],
-      ineligibleReason: 'Your business unit is not eligible for automatic approval.',
+      ineligibleReason:
+        'Your business unit is not eligible for automatic approval.',
     });
   });
   it('is INELIGIBLE when the account is not found', () => {
-    expect(recheckOutcome({ adminReserved: false, baseline, lookup: { notFound: true } })).toEqual({
+    expect(
+      recheckOutcome({
+        adminReserved: false,
+        baseline,
+        lookup: { notFound: true },
+      }),
+    ).toEqual({
       result: 'INELIGIBLE',
       driftFields: [],
       ineligibleReason: 'Account not found in the enterprise directory.',
     });
   });
   it('is ERROR when the directory fails, even for a reservation', () => {
-    expect(recheckOutcome({ adminReserved: true, baseline, lookup: { error: 'timeout' } })).toEqual({
+    expect(
+      recheckOutcome({
+        adminReserved: true,
+        baseline,
+        lookup: { error: 'timeout' },
+      }),
+    ).toEqual({
       result: 'ERROR',
       driftFields: [],
       error: 'timeout',
@@ -103,9 +163,20 @@ describe('recheckOutcome', () => {
   it('is always OK for an admin reservation, found or not', () => {
     const ineligible = { eligible: false, message: 'x' };
     expect(
-      recheckOutcome({ adminReserved: true, baseline, lookup: { found: { ...current, site: 'S2' } }, eligibility: ineligible }),
+      recheckOutcome({
+        adminReserved: true,
+        baseline,
+        lookup: { found: { ...current, site: 'S2' } },
+        eligibility: ineligible,
+      }),
     ).toEqual({ result: 'OK', driftFields: [] });
-    expect(recheckOutcome({ adminReserved: true, baseline, lookup: { notFound: true } })).toEqual({
+    expect(
+      recheckOutcome({
+        adminReserved: true,
+        baseline,
+        lookup: { notFound: true },
+      }),
+    ).toEqual({
       result: 'OK',
       driftFields: [],
     });

@@ -14,3 +14,23 @@ describe('gcaLicenseManagerPlugin', () => {
     expect(res.body).toEqual({ status: 'ok' });
   });
 });
+
+describe('gcaLicenseManagerPlugin permissions', () => {
+  it('registers the permissions of spec §3.4 in the permission metadata', async () => {
+    const { server } = await startTestBackend({
+      features: [gcaLicenseManagerPlugin],
+    });
+
+    const res = await request(server).get(
+      '/api/gca-license-manager/.well-known/backstage/permissions/metadata',
+    );
+
+    expect(res.status).toBe(200);
+    const names = (res.body.permissions as Array<{ name: string }>).map(
+      p => p.name,
+    );
+    expect(names).toContain('gca.license.self.request');
+    expect(names).toContain('gca.superadmin.import.execute');
+    expect(names).toHaveLength(14);
+  });
+});
