@@ -78,6 +78,7 @@ export interface Config {
         enabled?: boolean;
         maxPerRun?: number;
         concurrency?: number;
+        /** Read but has no effect yet: the re-check only flags, it never revokes (decision #44). */
         autoRevokeLeavers?: boolean;
       };
       questions?: Array<{
@@ -107,6 +108,11 @@ export interface Config {
     retention?: {
       apiCallsDays?: number;
       jobRunsDays?: number;
+      /**
+       * The journal also tells the purge which expiry reminder and which shadow-skipped removal were already sent:
+       * keep it at least as long as the largest `policy.expiryReminderDays` (and as long as shadow mode lasts), else a
+       * reminder or a removal notice is sent again once its row is deleted.
+       */
       notificationsDays?: number;
     };
     /** Absolute https URLs; empty = hidden. @visibility backend */

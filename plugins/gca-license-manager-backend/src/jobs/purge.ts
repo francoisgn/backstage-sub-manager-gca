@@ -8,7 +8,8 @@
  * Notices (spec §7.4, issue #25; the oracle sends none): the removed users are told why, and the licenses kept get
  * the expiry reminders and the idle warning (engines `expiryReminderDue`, `idleWarningDue`). Each notice is sent
  * once: the last one comes from the notifications journal (SENT, SHADOW_SKIPPED or DISABLED; a FAILED delivery is
- * tried again at the next run).
+ * tried again at the next run). That journal is purged after `retention.notificationsDays`: it must outlast the
+ * largest reminder window, else a reminder is sent again (documented in config.d.ts and the example configuration).
  *
  * Shadow mode: a removal stays due at every run; it is reported (notice journalled SHADOW_SKIPPED, `license.unassign`
  * audited dry-run) once per license and reason, then only counted in `shadowSkipped`.

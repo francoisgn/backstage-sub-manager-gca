@@ -87,7 +87,7 @@ gcaLicenseManager:
       enabled: true
       maxPerRun: 2000
       concurrency: 4
-      autoRevokeLeavers: false
+      autoRevokeLeavers: false # no effect yet: the re-check flags, it never revokes (decision #44)
     questions:
       - { id: use_case, label: 'Main use case', type: select, required: true, options: ['Application development', 'Infrastructure as code', 'Data / ML', 'Test automation', 'Other'] }
       - { id: project, label: 'Target project or product', type: text, required: true, maxLength: 120 }
@@ -127,6 +127,8 @@ gcaLicenseManager:
   retention:
     apiCallsDays: 10
     jobRunsDays: 30
+    # The journal also records which expiry reminder and which shadow-skipped removal notice went out: keep it at
+    # least as long as the largest policy.expiryReminderDays (and the shadow period), else they are sent again.
     notificationsDays: 90
 
   # Links shown in the UI and in e-mails: absolute https URLs; an empty link is hidden. Placeholder domains
