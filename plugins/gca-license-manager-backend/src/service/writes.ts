@@ -28,7 +28,9 @@ export async function guardedShadowWrite<T>(
   } catch (e) {
     if (!done) throw e;
     options.logger.error(
-      `${options.action} on ${options.target} succeeded but its audit row was not written: ${
+      `${options.action} on ${
+        options.target
+      } succeeded but its audit row was not written: ${
         e instanceof Error ? e.message : String(e)
       }`,
     );

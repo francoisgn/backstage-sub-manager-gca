@@ -27,3 +27,4 @@ url-host  templates/ci/gitlab/*  iamcredentials.googleapis.com  # IAM Credential
 url-host  templates/ci/gitlab/*  iam.googleapis.com  # audience prefix of a workload identity provider (documented constant)
 # Google API endpoints the plugin calls (official service hosts, ADR 0002).
 url-host  plugins/gca-license-manager-backend/src/procurement/*  cloudcommerceconsumerprocurement.googleapis.com  # Consumer Procurement API v1 service endpoint (REST reference)
+url-host  *  www.postgresql.org  # PostgreSQL official documentation (advisory locks, lock_timeout, error codes)

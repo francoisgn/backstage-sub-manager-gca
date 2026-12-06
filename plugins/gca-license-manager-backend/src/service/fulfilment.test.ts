@@ -3,7 +3,6 @@ import {
   AuditLog,
   createDatabaseAuditLog,
   createSimulatedCloudIdentityGroupsClient,
-  withAdvisoryLock,
 } from '@belayline/backstage-plugin-gcp-core-node';
 import {
   createTestDatabase,
@@ -11,17 +10,15 @@ import {
   TestDatabase,
 } from '../__testUtils__/testDatabase';
 import { applyMigrations } from '../database/migrations';
+import { PoolLockTimeoutError } from './pool';
+import { holdPoolLock, waitForLockWaiters } from '../__testUtils__/poolBarrier';
 import { ProcurementError } from '../procurement/client';
 import { SimulatedProcurement } from '../procurement/simulator';
 import {
   createGroupsCredentials,
   createSimulatedCredentials,
 } from './credentials';
-import {
-  FulfilmentService,
-  POOL_LOCK,
-  SHADOW_FAILURE_MESSAGE,
-} from './fulfilment';
+import { FulfilmentService, SHADOW_FAILURE_MESSAGE } from './fulfilment';
 
 const now = new Date('2030-03-10T09:00:00Z');
 const GROUP = 'gca-users@example.com';
@@ -45,6 +42,7 @@ describeWithDatabase('FulfilmentService (PostgreSQL 16 + simulators)', () => {
       current?: boolean;
       credentials?: 'groups' | 'simulated';
       audit?: AuditLog;
+      lockWaitMs?: number;
     } = {},
   ) {
     const procurement = new SimulatedProcurement({
@@ -77,7 +75,7 @@ describeWithDatabase('FulfilmentService (PostgreSQL 16 + simulators)', () => {
       durations: [{ code: '1M', days: 30 }],
       bufferMaxAttempts: 3,
       now: () => now,
-      lockWaitMs: 200,
+      lockWaitMs: opts.lockWaitMs ?? 200,
     });
     const draft = async (email: string) => {
       const [{ id }] = await db
@@ -217,42 +215,49 @@ describeWithDatabase('FulfilmentService (PostgreSQL 16 + simulators)', () => {
     ).toBe('ASSIGNED');
   });
 
-  it('buffers without a seat when the pool lock stays busy', async () => {
+  // Defect class 3: recording a buffer needs the lock too, so a busy pool changes nothing and says so.
+  it('changes nothing when the pool lock stays busy, with a retryable error', async () => {
     const { service, draft, request } = await setup();
-    let release!: () => void;
-    const held = new Promise<void>(r => {
-      release = r;
+    const holder = await holdPoolLock(db.knex);
+    const id = await draft('a@example.com');
+    await expect(service.submit(id, {})).rejects.toBeInstanceOf(
+      PoolLockTimeoutError,
+    );
+    await holder.release();
+    expect(await request(id)).toMatchObject({
+      status: 'DRAFT',
+      reserved_at: null,
+      processing_until: null,
     });
-    const holder = withAdvisoryLock(db.knex, POOL_LOCK, () => held);
-    await new Promise(r => setTimeout(r, 50));
-    const res = await service.submit(await draft('a@example.com'), {});
-    release();
-    await holder;
-    expect(res).toMatchObject({
-      outcome: 'BUFFERED',
-      bufferStage: 'CREDENTIALS',
-    });
-    expect((await request(res.requestId)).reserved_at).toBeNull();
+    expect((await service.submit(id, {})).outcome).toBe('ASSIGNED');
   });
 
-  it('gives the last seat to one of two concurrent submits only', async () => {
-    const { service, draft } = await setup({ seats: 1 });
-    const [a, b] = [await draft('a@example.com'), await draft('b@example.com')];
-    const results = await Promise.all([
-      service.submit(a, {}),
-      service.submit(b, {}),
-    ]);
-    const outcomes = results.map(r => r.outcome).sort();
-    // The loser either waited for the lock and found the pool full (QUEUED) or never got the lock (BUFFERED).
-    expect(outcomes[0]).toBe('ASSIGNED');
-    expect(['QUEUED', 'BUFFERED']).toContain(outcomes[1]);
-    expect(
-      await db
-        .knex('license_assignments')
-        .whereNull('ended_at')
-        .count({ n: '*' }),
-    ).toEqual([{ n: '1' }]);
-  });
+  // Defect class 3: both submits are made to wait on the lock (barrier), then race for the last seat; 10 runs.
+  it.each(Array.from({ length: 10 }, (_, i) => i + 1))(
+    'gives the last seat to one of two concurrent submits only (run %i)',
+    async () => {
+      const { service, draft } = await setup({ seats: 1, lockWaitMs: 20_000 });
+      const [a, b] = [
+        await draft('a@example.com'),
+        await draft('b@example.com'),
+      ];
+      const holder = await holdPoolLock(db.knex);
+      const running = Promise.all([
+        service.submit(a, {}),
+        service.submit(b, {}),
+      ]);
+      await waitForLockWaiters(db.knex, 2);
+      await holder.release();
+      const outcomes = (await running).map(r => r.outcome).sort();
+      expect(outcomes).toEqual(['ASSIGNED', 'QUEUED']);
+      expect(
+        await db
+          .knex('license_assignments')
+          .whereNull('ended_at')
+          .count({ n: '*' }),
+      ).toEqual([{ n: '1' }]);
+    },
+  );
 
   // oracle: internal/service/fulfil.go:208-218, shadow_test.go:89 (TestShadowMode)
   it('in shadow mode ends a new request FAILED, writes nothing to Google, audits the skip, releases the seat', async () => {

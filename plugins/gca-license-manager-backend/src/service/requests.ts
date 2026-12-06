@@ -45,6 +45,7 @@ import {
   SHADOW_FAILURE_MESSAGE,
 } from './fulfilment';
 import type { Notifier } from './notifier';
+import { inPool, lockPool, PoolLockTimeoutError } from './pool';
 import { auditIn } from './writes';
 
 // oracle: internal/service/request.go:145-147
@@ -182,14 +183,22 @@ export class RequestService {
     };
 
     const shown: Row | undefined =
-      buffer && (await knex('license_requests').where({ id: buffer.request_id }).first())
-        ? await knex('license_requests').where({ id: buffer.request_id }).first()
-        : open ?? (state === 'REJECTED' || latest?.status === 'FAILED' ? latest : undefined);
+      buffer &&
+      (await knex('license_requests').where({ id: buffer.request_id }).first())
+        ? await knex('license_requests')
+            .where({ id: buffer.request_id })
+            .first()
+        : open ??
+          (state === 'REJECTED' || latest?.status === 'FAILED'
+            ? latest
+            : undefined);
     if (shown) out.request = this.requestView(shown);
 
     if (active) {
       const req = active.request_id
-        ? await knex('license_requests').where({ id: active.request_id }).first()
+        ? await knex('license_requests')
+            .where({ id: active.request_id })
+            .first()
         : undefined;
       out.steps = allDoneSteps(req ? stepRequest(req) : null);
       const expiresAt = new Date(active.expires_at);
@@ -200,7 +209,9 @@ export class RequestService {
         assignedAt: new Date(active.assigned_at),
         expiresAt,
         migratedAt: active.migrated_at ? new Date(active.migrated_at) : null,
-        lastUsageAt: active.last_usage_at ? new Date(active.last_usage_at) : null,
+        lastUsageAt: active.last_usage_at
+          ? new Date(active.last_usage_at)
+          : null,
         adminReserved: active.admin_reserved,
       });
       out.activeLicense = {
@@ -256,7 +267,8 @@ export class RequestService {
         position: pending.indexOf(email) + 1,
         total: pending.length,
       };
-      if (shown) out.steps = stepsFor(stepRequest(shown), buffer, this.stepOpts());
+      if (shown)
+        out.steps = stepsFor(stepRequest(shown), buffer, this.stepOpts());
       return out;
     }
     if (open) {
@@ -338,7 +350,9 @@ export class RequestService {
       };
     } catch (e) {
       this.options.logger.warn(
-        `pool counters unavailable: ${e instanceof Error ? e.message : String(e)}`,
+        `pool counters unavailable: ${
+          e instanceof Error ? e.message : String(e)
+        }`,
       );
       return null;
     }
@@ -359,9 +373,13 @@ export class RequestService {
         { field: 'trainingAck' },
       );
     if (!this.policy.durations.some(d => d.code === body.duration))
-      throw new GcpCoreError('INVALID_REQUEST', 'Please select a valid duration.', {
-        field: 'duration',
-      });
+      throw new GcpCoreError(
+        'INVALID_REQUEST',
+        'Please select a valid duration.',
+        {
+          field: 'duration',
+        },
+      );
     const v = validateAnswers(this.policy.questions, body.answers);
     if (!v.answers)
       throw new GcpCoreError('INVALID_REQUEST', v.error!, { field: 'answers' });
@@ -376,18 +394,33 @@ export class RequestService {
     };
     const open = await this.knex('license_requests')
       .where({ user_email: email })
-      .whereIn('status', ['DRAFT', 'DIRECTORY_KO', 'PENDING_ADMIN', 'QUEUED', 'BUFFERED'])
+      .whereIn('status', [
+        'DRAFT',
+        'DIRECTORY_KO',
+        'PENDING_ADMIN',
+        'QUEUED',
+        'BUFFERED',
+      ])
       .first();
     let id: number;
     if (!open) {
       try {
-        const [row] = await this.knex('license_requests')
-          .insert({ user_email: email, status: 'DRAFT', origin: 'FORM', ...fields })
-          .returning('id');
+        const [row] = await inPool(this.knex, trx =>
+          trx('license_requests')
+            .insert({
+              user_email: email,
+              status: 'DRAFT',
+              origin: 'FORM',
+              ...fields,
+            })
+            .returning('id'),
+        );
         id = Number(row.id);
       } catch (e) {
         if ((e as { code?: string }).code === '23505')
-          throw conflict('A request is already in progress, please refresh the page.');
+          throw conflict(
+            'A request is already in progress, please refresh the page.',
+          );
         throw e;
       }
     } else if (open.status === 'DRAFT' || open.status === 'DIRECTORY_KO') {
@@ -416,38 +449,47 @@ export class RequestService {
           email,
           this.options.config.directory.timeoutMs,
         );
-        decision = await this.eligibility(email, account, v.answers, body.trainingAck);
+        decision = await this.eligibility(
+          email,
+          account,
+          v.answers,
+          body.trainingAck,
+        );
         outcome = decision.eligible ? 'OK' : 'FUNCTIONAL_KO';
       } catch (e) {
         if (!(e instanceof DirectoryUnavailableError)) throw e;
-        this.options.logger.warn(`enterprise directory unavailable for ${email}`);
+        this.options.logger.warn(
+          `enterprise directory unavailable for ${email}`,
+        );
         outcome = 'TECHNICAL_KO';
       }
     }
-    await this.knex('license_requests')
-      .where({ id })
-      .whereIn('status', ['DRAFT', 'DIRECTORY_KO'])
-      .update({
-        ...fields,
-        status: outcome === 'FUNCTIONAL_KO' ? 'DIRECTORY_KO' : 'DRAFT',
-        dir_outcome: outcome,
-        dir_checked_at: now,
-        dir_reason_code: decision.reasonCode ?? null,
-        dir_reason:
-          outcome === 'TECHNICAL_KO'
-            ? DIRECTORY_UNAVAILABLE_MESSAGE
-            : decision.message ?? null,
-        ...(account
-          ? {
-              dir_snapshot_json: JSON.stringify({
-                status: account.status,
-                site: account.site,
-                businessUnit: account.businessUnit,
-                eligibilityCode: account.eligibilityCode,
-              }),
-            }
-          : {}),
-      });
+    await inPool(this.knex, trx =>
+      trx('license_requests')
+        .where({ id })
+        .whereIn('status', ['DRAFT', 'DIRECTORY_KO'])
+        .update({
+          ...fields,
+          status: outcome === 'FUNCTIONAL_KO' ? 'DIRECTORY_KO' : 'DRAFT',
+          dir_outcome: outcome,
+          dir_checked_at: now,
+          dir_reason_code: decision.reasonCode ?? null,
+          dir_reason:
+            outcome === 'TECHNICAL_KO'
+              ? DIRECTORY_UNAVAILABLE_MESSAGE
+              : decision.message ?? null,
+          ...(account
+            ? {
+                dir_snapshot_json: JSON.stringify({
+                  status: account.status,
+                  site: account.site,
+                  businessUnit: account.businessUnit,
+                  eligibilityCode: account.eligibilityCode,
+                }),
+              }
+            : {}),
+        }),
+    );
     if (outcome === 'TECHNICAL_KO')
       return {
         requestId: id,
@@ -458,7 +500,8 @@ export class RequestService {
       return {
         requestId: id,
         outcome: 'DIRECTORY_KO',
-        message: decision.message ?? 'You are not eligible for automatic approval.',
+        message:
+          decision.message ?? 'You are not eligible for automatic approval.',
       };
     return {
       requestId: id,
@@ -515,37 +558,58 @@ export class RequestService {
         .where({ user_email: email, status: 'PENDING' })
         .first()
     )
-      throw conflict('Your previous request is being processed, please come back later.');
+      throw conflict(
+        'Your previous request is being processed, please come back later.',
+      );
   }
 
   private async owned(email: string, id: number): Promise<Row> {
     const r = await this.knex('license_requests').where({ id }).first();
     if (!r) throw new GcpCoreError('NOT_FOUND', 'Request not found.');
     if (r.user_email !== email)
-      throw new GcpCoreError('FORBIDDEN', 'This request belongs to another user.');
+      throw new GcpCoreError(
+        'FORBIDDEN',
+        'This request belongs to another user.',
+      );
     return r;
   }
 
   // ------------------------------------------------------------------ escalate / withdraw
 
   /** oracle: internal/service/request.go:264-306 */
-  async escalate(email: string, id: number, body: EscalateBody): Promise<RequestResult> {
+  async escalate(
+    email: string,
+    id: number,
+    body: EscalateBody,
+  ): Promise<RequestResult> {
     await this.owned(email, id);
     const now = this.now();
-    const n = await this.knex('license_requests')
-      .where({ id, status: 'DIRECTORY_KO' })
-      .update({
-        status: 'PENDING_ADMIN',
-        escalated_at: now,
-        escalation_reason: body.reason,
-        escalation_org_unit: body.orgUnit,
-        escalation_project: body.project,
-        escalation_comment: body.comment || null,
-        updated_at: now,
-      });
+    const n = await inPool(this.knex, trx =>
+      trx('license_requests')
+        .where({ id, status: 'DIRECTORY_KO' })
+        .update({
+          status: 'PENDING_ADMIN',
+          escalated_at: now,
+          escalation_reason: body.reason,
+          escalation_org_unit: body.orgUnit,
+          escalation_project: body.project,
+          escalation_comment: body.comment || null,
+          updated_at: now,
+        }),
+    );
     if (n !== 1) throw conflict('This request cannot be escalated anymore.');
-    await this.options.notifier.notify('requestEscalated', { email, at: now }, id);
-    await this.hook('onEscalated', { requestId: id, userEmail: email, actor: email, reason: body.reason, at: now });
+    await this.options.notifier.notify(
+      'requestEscalated',
+      { email, at: now },
+      id,
+    );
+    await this.hook('onEscalated', {
+      requestId: id,
+      userEmail: email,
+      actor: email,
+      reason: body.reason,
+      at: now,
+    });
     return {
       requestId: id,
       outcome: 'PENDING_ADMIN',
@@ -557,17 +621,23 @@ export class RequestService {
   async withdraw(email: string, id: number): Promise<RequestResult> {
     await this.owned(email, id);
     const now = this.now();
-    const n = await this.knex('license_requests')
-      .where({ id })
-      .whereIn('status', ['DRAFT', 'DIRECTORY_KO'])
-      .update({
-        status: 'ABANDONED',
-        completed_at: now,
-        failure_reason: 'Closed by the user after the directory validation',
-        updated_at: now,
-      });
+    const n = await inPool(this.knex, trx =>
+      trx('license_requests')
+        .where({ id })
+        .whereIn('status', ['DRAFT', 'DIRECTORY_KO'])
+        .update({
+          status: 'ABANDONED',
+          completed_at: now,
+          failure_reason: 'Closed by the user after the directory validation',
+          updated_at: now,
+        }),
+    );
     if (n !== 1) throw conflict('This request cannot be closed anymore.');
-    return { requestId: id, outcome: 'ABANDONED', message: 'Your request is closed.' };
+    return {
+      requestId: id,
+      outcome: 'ABANDONED',
+      message: 'Your request is closed.',
+    };
   }
 
   // ------------------------------------------------------------------ submit
@@ -576,17 +646,28 @@ export class RequestService {
   async submit(email: string, id: number): Promise<RequestResult> {
     const r = await this.owned(email, id);
     if (r.status !== 'DRAFT' || r.dir_outcome !== 'OK')
-      throw conflict('This request is not ready for submission, please refresh the page.');
+      throw conflict(
+        'This request is not ready for submission, please refresh the page.',
+      );
     if (
       !r.dir_checked_at ||
-      this.now().getTime() - new Date(r.dir_checked_at).getTime() > DIRECTORY_CHECK_VALIDITY_MS
+      this.now().getTime() - new Date(r.dir_checked_at).getTime() >
+        DIRECTORY_CHECK_VALIDITY_MS
     )
-      throw conflict('The directory validation is too old, please validate again.');
+      throw conflict(
+        'The directory validation is too old, please validate again.',
+      );
     let res: FulfilResult;
     try {
       res = await this.options.fulfilment.submit(id, { actor: email });
     } catch (e) {
-      if (e instanceof RequestClaimError) throw conflict('This request is already being processed.');
+      if (e instanceof RequestClaimError)
+        throw conflict('This request is already being processed.');
+      if (e instanceof PoolLockTimeoutError)
+        throw new GcpCoreError(
+          'LOCKED',
+          'Many requests are being processed: please submit again in a minute.',
+        );
       throw e;
     }
     await this.afterFulfilment(email, res, {});
@@ -602,25 +683,45 @@ export class RequestService {
     const now = this.now();
     if (res.outcome === 'ASSIGNED') {
       await this.sendAssigned(res.requestId);
-      await this.hook('onAssigned', { requestId: res.requestId, userEmail: email, actor: opts.approvedBy ?? email, at: now });
+      await this.hook('onAssigned', {
+        requestId: res.requestId,
+        userEmail: email,
+        actor: opts.approvedBy ?? email,
+        at: now,
+      });
     } else if (res.outcome === 'QUEUED') {
       await this.options.notifier.notify(
         opts.approvedBy ? 'requestApproved' : 'queued',
-        { email, at: now, queuePosition: res.queuePosition, actor: opts.approvedBy },
+        {
+          email,
+          at: now,
+          queuePosition: res.queuePosition,
+          actor: opts.approvedBy,
+        },
         res.requestId,
       );
     } else if (res.outcome === 'BUFFERED') {
-      await this.options.notifier.notify('buffered', { email, at: now, stage: res.bufferStage }, res.requestId);
+      await this.options.notifier.notify(
+        'buffered',
+        { email, at: now, stage: res.bufferStage },
+        res.requestId,
+      );
     }
   }
 
   /** Step 9: the confirmation; `email_at` is set once sent, else the buffer job retries (notify.go:220-241). */
   async sendAssigned(requestId: number): Promise<boolean> {
-    const req = await this.knex('license_requests').where({ id: requestId }).first();
+    const req = await this.knex('license_requests')
+      .where({ id: requestId })
+      .first();
     if (!req?.assignment_id) return false;
-    const a = await this.knex('license_assignments').where({ id: req.assignment_id }).first();
+    const a = await this.knex('license_assignments')
+      .where({ id: req.assignment_id })
+      .first();
     if (!a || a.ended_at) return false;
-    const label = this.policy.durations.find(d => d.code === a.duration_code)?.label;
+    const label = this.policy.durations.find(
+      d => d.code === a.duration_code,
+    )?.label;
     const status = await this.options.notifier.notify(
       a.admin_reserved ? 'licenseReserved' : 'licenseAssigned',
       {
@@ -635,7 +736,9 @@ export class RequestService {
     );
     // A disabled event or shadow mode is final: nothing to retry.
     if (status === 'FAILED') return false;
-    await this.knex('license_requests').where({ id: requestId }).update({ email_at: this.now() });
+    await this.knex('license_requests')
+      .where({ id: requestId })
+      .update({ email_at: this.now() });
     return true;
   }
 
@@ -662,21 +765,30 @@ export class RequestService {
     const code = body.duration ?? a.duration_code;
     const duration = this.policy.durations.find(d => d.code === code);
     if (!duration)
-      throw new GcpCoreError('INVALID_REQUEST', 'Please select a valid duration.', { field: 'duration' });
+      throw new GcpCoreError(
+        'INVALID_REQUEST',
+        'Please select a valid duration.',
+        { field: 'duration' },
+      );
     const now = this.now();
     const expiresAt = new Date(a.expires_at);
-    const opensAt = expiresAt.getTime() - this.policy.renewalWindowDays * DAY_MS;
+    const opensAt =
+      expiresAt.getTime() - this.policy.renewalWindowDays * DAY_MS;
     if (now.getTime() < opensAt)
-      throw conflict(`Renewal opens on ${new Date(opensAt).toISOString().slice(0, 10)}.`);
+      throw conflict(
+        `Renewal opens on ${new Date(opensAt).toISOString().slice(0, 10)}.`,
+      );
     const next = new Date(expiresAt.getTime() + duration.days * DAY_MS);
     // The extension and its audit row commit together (defect class 2).
-    await this.knex.transaction(async trx => {
+    await inPool(this.knex, async trx => {
       const n = await trx('license_assignments')
         .where({ id: a.id, expires_at: a.expires_at })
         .whereNull('ended_at')
         .update({ expires_at: next, duration_code: code });
       if (n !== 1)
-        throw conflict('The license changed meanwhile, please refresh the page.');
+        throw conflict(
+          'The license changed meanwhile, please refresh the page.',
+        );
       await auditIn(trx).append({
         actor: email,
         action: 'license.renew',
@@ -701,6 +813,7 @@ export class RequestService {
   async leaveQueue(email: string): Promise<RequestResult> {
     const now = this.now();
     return this.knex.transaction(async trx => {
+      await lockPool(trx);
       const req = await trx('license_requests')
         .where({ user_email: email, status: 'QUEUED' })
         .forUpdate()
@@ -709,13 +822,19 @@ export class RequestService {
       await trx('queue_entries')
         .where({ request_id: req.id, status: 'WAITING' })
         .update({ status: 'LEFT', left_at: now });
-      await trx('license_requests').where({ id: req.id, status: 'QUEUED' }).update({
-        status: 'ABANDONED',
-        completed_at: now,
-        failure_reason: 'Left the waiting list',
-        updated_at: now,
-      });
-      return { requestId: Number(req.id), outcome: 'LEFT_QUEUE' as const, message: 'You left the waiting list.' };
+      await trx('license_requests')
+        .where({ id: req.id, status: 'QUEUED' })
+        .update({
+          status: 'ABANDONED',
+          completed_at: now,
+          failure_reason: 'Left the waiting list',
+          updated_at: now,
+        });
+      return {
+        requestId: Number(req.id),
+        outcome: 'LEFT_QUEUE' as const,
+        message: 'You left the waiting list.',
+      };
     });
   }
 
@@ -728,7 +847,9 @@ export class RequestService {
         await h[name]?.(event);
       } catch (e) {
         this.options.logger.warn(
-          `approval hook ${h.id}.${name} failed: ${e instanceof Error ? e.message : String(e)}`,
+          `approval hook ${h.id}.${name} failed: ${
+            e instanceof Error ? e.message : String(e)
+          }`,
         );
       }
     }

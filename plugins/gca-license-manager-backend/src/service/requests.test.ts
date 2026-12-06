@@ -162,9 +162,9 @@ describeWithDatabase('RequestService (PostgreSQL 16 + simulators)', () => {
       adminReserved: false,
       renewable: false,
     });
-    expect(s.steps.every(st => st.state === 'ok' || st.state === 'skipped')).toBe(
-      true,
-    );
+    expect(
+      s.steps.every(st => st.state === 'ok' || st.state === 'skipped'),
+    ).toBe(true);
   });
 
   it('refuses a second request while one is in progress or a license is held', async () => {
@@ -188,10 +188,21 @@ describeWithDatabase('RequestService (PostgreSQL 16 + simulators)', () => {
       },
     });
     await expect(
-      service.directoryCheck(ME, { ...body, duration: '9Y', answers: { team: 'x' } }),
-    ).rejects.toMatchObject({ code: 'INVALID_REQUEST', details: { field: 'duration' } });
+      service.directoryCheck(ME, {
+        ...body,
+        duration: '9Y',
+        answers: { team: 'x' },
+      }),
+    ).rejects.toMatchObject({
+      code: 'INVALID_REQUEST',
+      details: { field: 'duration' },
+    });
     await expect(
-      service.directoryCheck(ME, { ...body, trainingAck: false, answers: { team: 'x' } }),
+      service.directoryCheck(ME, {
+        ...body,
+        trainingAck: false,
+        answers: { team: 'x' },
+      }),
     ).rejects.toMatchObject({ details: { field: 'trainingAck' } });
     await expect(service.directoryCheck(ME, body)).rejects.toMatchObject({
       details: { field: 'answers' },
@@ -226,7 +237,9 @@ describeWithDatabase('RequestService (PostgreSQL 16 + simulators)', () => {
 
   it('an external account is never auto-approved and never asks the directory', async () => {
     const { service } = await setup({
-      raw: { policy: { accounts: { externalEmailSuffix: '.ext@example.com' } } },
+      raw: {
+        policy: { accounts: { externalEmailSuffix: '.ext@example.com' } },
+      },
     });
     const r = await service.directoryCheck('sam.ext@example.com', body);
     expect(r.outcome).toBe('DIRECTORY_KO');
@@ -311,10 +324,12 @@ describeWithDatabase('RequestService (PostgreSQL 16 + simulators)', () => {
       .where({ user_email: ME })
       .first();
     advance(24 * DAY);
-    expect((await service.status(ME, { isAdmin: false })).activeLicense?.renewable).toBe(
-      true,
+    expect(
+      (await service.status(ME, { isAdmin: false })).activeLicense?.renewable,
+    ).toBe(true);
+    expect((await service.renew(ME, { duration: '3M' })).outcome).toBe(
+      'RENEWED',
     );
-    expect((await service.renew(ME, { duration: '3M' })).outcome).toBe('RENEWED');
     const after = await db
       .knex('license_assignments')
       .where({ user_email: ME })
@@ -325,11 +340,16 @@ describeWithDatabase('RequestService (PostgreSQL 16 + simulators)', () => {
     ).toBe(90 * DAY);
     expect(after.duration_code).toBe('3M');
     expect(
-      await db.knex('gca_audit_log').where({ action: 'license.renew' }).count({ n: '*' }),
+      await db
+        .knex('gca_audit_log')
+        .where({ action: 'license.renew' })
+        .count({ n: '*' }),
     ).toEqual([{ n: '1' }]);
-    await expect(service.renew(ME, { duration: 'nope' })).rejects.toMatchObject({
-      code: 'INVALID_REQUEST',
-    });
+    await expect(service.renew(ME, { duration: 'nope' })).rejects.toMatchObject(
+      {
+        code: 'INVALID_REQUEST',
+      },
+    );
   });
 
   // Coordinator defect class 2: the extension commits with its audit row, or not at all.
@@ -338,10 +358,16 @@ describeWithDatabase('RequestService (PostgreSQL 16 + simulators)', () => {
     const r = await service.directoryCheck(ME, body);
     await service.submit(ME, r.requestId);
     advance(24 * DAY);
-    const before = await db.knex('license_assignments').where({ user_email: ME }).first();
+    const before = await db
+      .knex('license_assignments')
+      .where({ user_email: ME })
+      .first();
     await failAuditOf(db.knex, 'license.renew');
     await expect(service.renew(ME, {})).rejects.toThrow(/audit unavailable/);
-    const after = await db.knex('license_assignments').where({ user_email: ME }).first();
+    const after = await db
+      .knex('license_assignments')
+      .where({ user_email: ME })
+      .first();
     expect(after.expires_at).toEqual(before.expires_at);
   });
 
@@ -349,13 +375,16 @@ describeWithDatabase('RequestService (PostgreSQL 16 + simulators)', () => {
     const { service } = await setup();
     const ko = await service.directoryCheck('john.ko@example.com', body);
     await service.escalate('john.ko@example.com', ko.requestId, escalation);
-    await db.knex('license_requests').where({ id: ko.requestId }).update({
-      status: 'REJECTED',
-      decision: 'REJECTED',
-      decision_by: 'admin@example.com',
-      decision_reason: 'not now',
-      decided_at: new Date('2030-03-10T10:00:00Z'),
-    });
+    await db
+      .knex('license_requests')
+      .where({ id: ko.requestId })
+      .update({
+        status: 'REJECTED',
+        decision: 'REJECTED',
+        decision_by: 'admin@example.com',
+        decision_reason: 'not now',
+        decided_at: new Date('2030-03-10T10:00:00Z'),
+      });
     const s = await service.status('john.ko@example.com', { isAdmin: false });
     expect(s.state).toBe('REJECTED');
     expect(s.counts).toEqual({ requests: 1, rejections: 1 });
@@ -368,6 +397,8 @@ describeWithDatabase('RequestService (PostgreSQL 16 + simulators)', () => {
   it('shows the shadow badge to administrators only', async () => {
     const { service } = await setup({ raw: { shadowMode: true } });
     expect((await service.status(ME, { isAdmin: true })).shadowMode).toBe(true);
-    expect((await service.status(ME, { isAdmin: false })).shadowMode).toBe(false);
+    expect((await service.status(ME, { isAdmin: false })).shadowMode).toBe(
+      false,
+    );
   });
 });

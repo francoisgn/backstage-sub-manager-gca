@@ -1,0 +1,28 @@
+import { Knex } from 'knex';
+import { advisoryLockKeys } from '@belayline/backstage-plugin-gcp-core-node';
+import { POOL_LOCK } from '../service/pool';
+
+/**
+ * Holds the pool lock from another connection until `release()` (defect class 3 tests). Resolves once the lock is
+ * held, so the code under test is known to wait on it: a barrier on the database state, never a delay.
+ */
+export async function holdPoolLock(
+  knex: Knex,
+): Promise<{ release: () => Promise<void> }> {
+  const trx = await knex.transaction();
+  const [k1, k2] = advisoryLockKeys(POOL_LOCK);
+  await trx.raw('select pg_advisory_xact_lock(?, ?)', [k1, k2]);
+  return { release: async () => void (await trx.commit()) };
+}
+
+/** Waits until `n` sessions wait for an advisory lock (`pg_locks.granted = false`). */
+export async function waitForLockWaiters(knex: Knex, n: number): Promise<void> {
+  for (let i = 0; i < 2000; i++) {
+    const { rows } = await knex.raw(
+      "select count(*)::int as n from pg_locks where locktype = 'advisory' and not granted",
+    );
+    if (rows[0].n >= n) return;
+    await new Promise(r => setImmediate(r));
+  }
+  throw new Error(`fewer than ${n} lock waiters`);
+}

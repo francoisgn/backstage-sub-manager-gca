@@ -9,11 +9,10 @@
 import type { LoggerService } from '@backstage/backend-plugin-api';
 import type { EndReason } from '@belayline/backstage-plugin-gca-license-manager-common';
 import type { GcaCredentialsProvider } from '@belayline/backstage-plugin-gca-license-manager-node';
-import {
-  AuditLog,
-} from '@belayline/backstage-plugin-gcp-core-node';
+import { AuditLog } from '@belayline/backstage-plugin-gcp-core-node';
 import { Knex } from 'knex';
 import type { CallOrigin, ProcurementClient } from '../procurement/client';
+import { lockPool } from './pool';
 import { auditIn, guardedShadowWrite } from './writes';
 
 // oracle: internal/service/admin.go:21
@@ -100,6 +99,7 @@ export class LicenseRemoval {
       const endedAt = this.now();
       // The end of the assignments and their audit rows commit together (defect class 2).
       await knex.transaction(async trx => {
+        await lockPool(trx);
         await trx('license_assignments')
           .whereIn(
             'id',

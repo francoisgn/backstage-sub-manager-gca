@@ -14,17 +14,15 @@ import {
   RequestStatus,
 } from '@belayline/backstage-plugin-gca-license-manager-common';
 import { GcpCoreError } from '@belayline/backstage-plugin-gcp-core-common';
-import {
-  AuditLog,
-  withAdvisoryLock,
-} from '@belayline/backstage-plugin-gcp-core-node';
+import { AuditLog } from '@belayline/backstage-plugin-gcp-core-node';
 import type { GcaCredentialsProvider } from '@belayline/backstage-plugin-gca-license-manager-node';
 import { Knex } from 'knex';
 import { ProcurementClient, ProcurementError } from '../procurement/client';
 import { CredentialsError } from './credentials';
+import { inPool, lockPool, PoolLockTimeoutError } from './pool';
 import { guardedShadowWrite } from './writes';
 
-export const POOL_LOCK = 'gca-license-manager:pool';
+export { POOL_LOCK } from './pool';
 
 // oracle: internal/service/fulfil.go:214
 export const SHADOW_FAILURE_MESSAGE =
@@ -74,7 +72,7 @@ export interface FulfilmentOptions {
   durations: Array<{ code: string; days: number }>;
   bufferMaxAttempts: number;
   now?: () => Date;
-  /** How long to try the non-blocking pool lock before buffering (default 2 s). */
+  /** How long the seat reservation waits for the pool lock (default `POOL_LOCK_WAIT_MS`); then `PoolLockTimeoutError`. */
   lockWaitMs?: number;
   /** Whether Google already licenses the user on the order (pool snapshot); unknown = false. */
   isLicensed?: (subscriptionId: string, email: string) => Promise<boolean>;
@@ -114,8 +112,6 @@ export function isRetryable(err: unknown): boolean {
   return name === 'TimeoutError' || name === 'AbortError';
 }
 
-const sleep = (ms: number) => new Promise(r => setTimeout(r, ms));
-
 export class FulfilmentService {
   private readonly knex: Knex;
   private readonly now: () => Date;
@@ -148,6 +144,7 @@ export class FulfilmentService {
   async effectiveAvailableSeats(
     subscriptionId: string,
     excludeRequestId?: number,
+    trx?: Knex.Transaction,
   ): Promise<number> {
     const pool = await this.options.procurement.getLicensePool(
       subscriptionId,
@@ -155,14 +152,14 @@ export class FulfilmentService {
     );
     return effectiveAvailableSeats(
       pool.available,
-      await this.reservations(),
+      await this.reservations(trx),
       this.now(),
       excludeRequestId,
     );
   }
 
-  private async reservations() {
-    const rows = await this.knex('license_requests')
+  private async reservations(trx?: Knex.Transaction) {
+    const rows = await (trx ?? this.knex)('license_requests')
       .whereNotNull('reserved_at')
       .whereNull('license_at')
       .select('id', 'status', 'reserved_at', 'license_at');
@@ -252,6 +249,8 @@ export class FulfilmentService {
       try {
         full = await this.reserveSeat(id, current.id);
       } catch (err) {
+        // A busy pool changes nothing: recording a buffer would itself need the lock (defect class 3).
+        if (err instanceof PoolLockTimeoutError) throw err;
         return isRetryable(err)
           ? this.toBuffer(req, this.firstPendingStage(req), err)
           : this.fail(req, this.firstPendingStage(req), err);
@@ -353,31 +352,33 @@ export class FulfilmentService {
     if (!r.executed) throw new ShadowSkipped(stage);
   }
 
-  /** The critical section: true when the pool is full. Throws a retryable error when the lock stays busy. */
+  /**
+   * The critical section: true when the pool is full. Google's counter and the live reservations are read under the
+   * pool lock, in the transaction that records the reservation (defect class 3). Throws a retryable error when the
+   * lock stays busy.
+   */
   private async reserveSeat(
     requestId: number,
     subscriptionId: string,
   ): Promise<boolean> {
-    const deadline = Date.now() + (this.options.lockWaitMs ?? 2000);
-    for (;;) {
-      const r = await withAdvisoryLock(this.knex, POOL_LOCK, async () => {
+    return inPool(
+      this.knex,
+      async trx => {
         if (
-          (await this.effectiveAvailableSeats(subscriptionId, requestId)) <= 0
+          (await this.effectiveAvailableSeats(
+            subscriptionId,
+            requestId,
+            trx,
+          )) <= 0
         )
           return true;
-        await this.knex('license_requests')
+        await trx('license_requests')
           .where({ id: requestId })
           .update({ reserved_at: this.now(), updated_at: this.now() });
         return false;
-      });
-      if (r.acquired) return r.result;
-      if (Date.now() >= deadline) {
-        const e = new Error('the license pool lock stays busy');
-        e.name = 'TimeoutError';
-        throw e;
-      }
-      await sleep(25);
-    }
+      },
+      this.options.lockWaitMs,
+    );
   }
 
   private async persist(
@@ -397,6 +398,7 @@ export class FulfilmentService {
     if (actor && actor !== req.user_email) assignedBy = actor;
     else if (approved) assignedBy = req.decision_by;
     const assignmentId = await this.knex.transaction(async trx => {
+      await lockPool(trx);
       // A stale active record (deviation) is closed first (oracle: internal/service/fulfil.go:130-136).
       await trx('license_assignments')
         .where({ user_email: req.user_email })
@@ -460,6 +462,7 @@ export class FulfilmentService {
         ? Math.max(requested, PRIORITY_BUFFERED)
         : requested;
     await this.knex.transaction(async trx => {
+      await lockPool(trx);
       await trx.raw(
         `INSERT INTO queue_entries (request_id, user_email, priority, enqueued_at) VALUES (?, ?, ?, ?)
          ON CONFLICT (user_email) WHERE status = 'WAITING' DO NOTHING`,
@@ -506,6 +509,7 @@ export class FulfilmentService {
     const retry = req.status === 'BUFFERED';
     const error = cause instanceof Error ? cause.message : String(cause);
     const attempts = await this.knex.transaction(async trx => {
+      await lockPool(trx);
       const { rows } = await trx.raw(
         `INSERT INTO buffer_entries (request_id, user_email, stage, created_at, last_error, attempts, last_attempt_at)
          VALUES (?, ?, ?, ?, ?, ?, ?)
@@ -573,6 +577,7 @@ export class FulfilmentService {
       );
     }
     await this.knex.transaction(async trx => {
+      await lockPool(trx);
       await this.transition(trx, id, {
         status: 'FAILED',
         completed_at: now,
