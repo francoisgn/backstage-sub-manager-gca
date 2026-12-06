@@ -116,6 +116,12 @@ gcaLicenseManager:
     # housekeeping:
     #   cron: '30 3 * * *'
 
+  # Days kept by the housekeeping job (spec §7.4): outbound call telemetry, job runs, notifications.
+  retention:
+    apiCallsDays: 10
+    jobRunsDays: 30
+    notificationsDays: 90
+
   # Links shown in the UI and in e-mails: absolute https URLs; an empty link is hidden. Placeholder domains
   # (example.com/.org/.net) are refused at start in production (SUITE.md §5).
   links:

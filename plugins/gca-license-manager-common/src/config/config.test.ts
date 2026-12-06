@@ -154,4 +154,18 @@ describe('readGcaConfig', () => {
       expect.objectContaining({ path: 'gcaLicenseManager.jobs.queue.cron' }),
     ]);
   });
+  it('keeps api_calls 10 days, job_runs 30 and notifications 90 by default (spec §7.4)', () => {
+    const r = readGcaConfig(undefined, { production: false });
+    expect(r.config.retention).toEqual({
+      apiCallsDays: 10,
+      jobRunsDays: 30,
+      notificationsDays: 90,
+    });
+    const z = readGcaConfig(
+      { retention: { jobRunsDays: 0 } },
+      { production: false },
+    );
+    expect(z.config.retention.jobRunsDays).toBe(30);
+    expect(z.issues[0].path).toBe('gcaLicenseManager.retention.jobRunsDays');
+  });
 });

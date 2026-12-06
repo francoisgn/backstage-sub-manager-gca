@@ -69,6 +69,12 @@ export interface Config {
         | 'directory-recheck'
         | 'housekeeping']?: { enabled?: boolean; cron?: string };
     };
+    /** Days kept by the housekeeping job (defaults 10, 30, 90). */
+    retention?: {
+      apiCallsDays?: number;
+      jobRunsDays?: number;
+      notificationsDays?: number;
+    };
     /** Absolute https URLs; empty = hidden. @visibility backend */
     links?: {
       userGuide?: string;

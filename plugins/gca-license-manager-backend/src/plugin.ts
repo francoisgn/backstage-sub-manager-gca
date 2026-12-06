@@ -20,6 +20,7 @@ import {
 import Router from 'express-promise-router';
 import { applyMigrations } from './database/migrations';
 import { GcaExtensions } from './extensions';
+import { createHousekeepingJob } from './jobs/housekeeping';
 import { createJobsRouter } from './jobs/router';
 import { JobRunner } from './jobs/runner';
 import { scheduleJobs } from './jobs/schedule';
@@ -128,8 +129,12 @@ export const gcaLicenseManagerPlugin = createBackendPlugin({
         router.get('/v1/health', (_req, res) => {
           res.json({ status: 'ok' });
         });
-        // The jobs register here as their issues land (LOT-002); each run is locked and recorded in job_runs.
+        // Each run is locked and recorded in job_runs. The jobs that call Google register with the service wiring (#17).
         const runner = new JobRunner({ knex, logger });
+        runner.register(
+          'housekeeping',
+          createHousekeepingJob({ knex, retention: settings.config.retention }),
+        );
         await scheduleJobs({ scheduler, runner, jobs: settings.config.jobs });
         router.use(createJobsRouter({ runner, httpAuth, permissions }));
         httpRouter.use(router);

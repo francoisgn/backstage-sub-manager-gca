@@ -166,6 +166,13 @@ const schema = z.object({
       >,
     )
     .prefault({}),
+  retention: z
+    .object({
+      apiCallsDays: z.number().int().positive().default(10),
+      jobRunsDays: z.number().int().positive().default(30),
+      notificationsDays: z.number().int().positive().default(90),
+    })
+    .prefault({}),
   links: z
     .object(
       Object.fromEntries(
