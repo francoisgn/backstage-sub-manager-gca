@@ -8,7 +8,17 @@ import {
   gcaLicenseManagerPermissions,
   readGcaConfig,
 } from '@belayline/backstage-plugin-gca-license-manager-common';
+import {
+  gcaApprovalHookExtensionPoint,
+  gcaCredentialsProviderExtensionPoint,
+  gcaDirectoryProviderExtensionPoint,
+  gcaEligibilityRuleExtensionPoint,
+  gcaExternalGrantsSourceExtensionPoint,
+  gcaNotificationProviderExtensionPoint,
+  gcaUsageProviderExtensionPoint,
+} from '@belayline/backstage-plugin-gca-license-manager-node';
 import Router from 'express-promise-router';
+import { GcaExtensions } from './extensions';
 
 /**
  * Backend plugin of the GCA license manager (New Backend System, ADR 0001).
@@ -18,6 +28,35 @@ import Router from 'express-promise-router';
 export const gcaLicenseManagerPlugin = createBackendPlugin({
   pluginId: GCA_LICENSE_MANAGER_PLUGIN_ID,
   register(env) {
+    const extensions = new GcaExtensions();
+    env.registerExtensionPoint(gcaDirectoryProviderExtensionPoint, {
+      setProvider: p => extensions.set('directory', 'directory provider', p),
+    });
+    env.registerExtensionPoint(gcaEligibilityRuleExtensionPoint, {
+      addRule: rule => {
+        extensions.rules.push(rule);
+      },
+    });
+    env.registerExtensionPoint(gcaCredentialsProviderExtensionPoint, {
+      setProvider: p =>
+        extensions.set('credentials', 'credentials provider', p),
+    });
+    env.registerExtensionPoint(gcaUsageProviderExtensionPoint, {
+      setProvider: p => extensions.set('usage', 'usage provider', p),
+    });
+    env.registerExtensionPoint(gcaNotificationProviderExtensionPoint, {
+      setProvider: p =>
+        extensions.set('notifications', 'notification provider', p),
+    });
+    env.registerExtensionPoint(gcaApprovalHookExtensionPoint, {
+      addHook: hook => {
+        extensions.hooks.push(hook);
+      },
+    });
+    env.registerExtensionPoint(gcaExternalGrantsSourceExtensionPoint, {
+      setSource: s =>
+        extensions.set('externalGrants', 'external grants source', s),
+    });
     env.registerInit({
       deps: {
         httpRouter: coreServices.httpRouter,
@@ -46,6 +85,14 @@ export const gcaLicenseManagerPlugin = createBackendPlugin({
         if (settings.config.shadowMode) {
           logger.info(
             'gca-license-manager runs in shadow mode: no write to Google',
+          );
+        }
+        if (extensions.rules.length > 0) {
+          logger.info(
+            `custom eligibility rules: ${extensions
+              .orderedRules()
+              .map(r => r.id)
+              .join(', ')}`,
           );
         }
         permissionsRegistry.addPermissions(gcaLicenseManagerPermissions);
