@@ -80,6 +80,28 @@ const questionSchema = z.object({
 });
 
 /** Every key with its default (absent key = default; backward compatible). */
+/** The scheduled jobs of spec §7.4; their default schedules live in the backend. */
+export const GCA_JOB_NAMES = [
+  'buffer-retry',
+  'queue',
+  'subscription-refresh',
+  'purge',
+  'directory-recheck',
+  'housekeeping',
+] as const;
+export type GcaJobName = (typeof GCA_JOB_NAMES)[number];
+
+// A crontab line of 5 fields (6 with seconds), as the Backstage scheduler takes it.
+const jobSchema = z
+  .object({
+    enabled: z.boolean().default(true),
+    cron: z
+      .string()
+      .regex(/^\S+(\s+\S+){4,5}$/, 'not a cron expression of 5 or 6 fields')
+      .optional(),
+  })
+  .prefault({});
+
 const schema = z.object({
   shadowMode: z.boolean().default(false),
   gcp: z
@@ -135,6 +157,14 @@ const schema = z.object({
         .prefault({}),
       questions: z.array(questionSchema).default([]),
     })
+    .prefault({}),
+  jobs: z
+    .object(
+      Object.fromEntries(GCA_JOB_NAMES.map(n => [n, jobSchema])) as Record<
+        GcaJobName,
+        typeof jobSchema
+      >,
+    )
     .prefault({}),
   links: z
     .object(

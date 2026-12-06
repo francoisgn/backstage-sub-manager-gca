@@ -1,4 +1,4 @@
-import { readGcaConfig, validateLink } from './config';
+import { GCA_JOB_NAMES, readGcaConfig, validateLink } from './config';
 
 // oracle: internal/policy/policy_test.go:103-140 (TestLinksValidation); placeholders refused in production only (#5)
 describe('validateLink', () => {
@@ -128,5 +128,30 @@ describe('readGcaConfig', () => {
     expect(r.fatal).toBe(false);
     expect(r.config.shadowMode).toBe(true);
     expect(r.config.policy.unusedDays).toBe(7);
+  });
+  it('enables every job by default with no cron override (spec §7.4)', () => {
+    const r = readGcaConfig(undefined, { production: false });
+    expect(Object.keys(r.config.jobs).sort()).toEqual(
+      [...GCA_JOB_NAMES].sort(),
+    );
+    expect(r.config.jobs.purge).toEqual({ enabled: true });
+  });
+  it('accepts a cron override and a disabled job, and drops a malformed cron', () => {
+    const r = readGcaConfig(
+      {
+        jobs: {
+          purge: { cron: '15 * * * *' },
+          housekeeping: { enabled: false },
+          queue: { cron: 'every minute' },
+        },
+      },
+      { production: false },
+    );
+    expect(r.config.jobs.purge).toEqual({ enabled: true, cron: '15 * * * *' });
+    expect(r.config.jobs.housekeeping.enabled).toBe(false);
+    expect(r.config.jobs.queue).toEqual({ enabled: true });
+    expect(r.issues).toEqual([
+      expect.objectContaining({ path: 'gcaLicenseManager.jobs.queue.cron' }),
+    ]);
   });
 });
