@@ -170,13 +170,20 @@ export const gcaLicenseManagerPlugin = createBackendPlugin({
           logger,
         });
         await scheduleJobs({ scheduler, runner, jobs: settings.config.jobs });
-        router.use(createJobsRouter({ runner, httpAuth, permissions }));
+        const identity = createUserIdentityResolver({
+          userInfo,
+          catalog,
+          auth,
+        });
+        router.use(
+          createJobsRouter({ runner, httpAuth, permissions, identity }),
+        );
         router.use(
           createMeRouter({
             service: services.requests,
             httpAuth,
             permissions,
-            identity: createUserIdentityResolver({ userInfo, catalog, auth }),
+            identity,
           }),
         );
         httpRouter.use(router);

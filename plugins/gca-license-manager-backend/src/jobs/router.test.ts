@@ -9,7 +9,10 @@ import request from 'supertest';
 import { createJobsRouter } from './router';
 import type { JobRunner } from './runner';
 
-function app(result: AuthorizeResult.ALLOW | AuthorizeResult.DENY) {
+function app(
+  result: AuthorizeResult.ALLOW | AuthorizeResult.DENY,
+  caller: { email?: string } = { email: 'Jane.Doe@Example.com' },
+) {
   const runner = {
     has: (n: string) => n === 'purge',
     run: jest.fn(async (job: string) => ({
@@ -28,6 +31,10 @@ function app(result: AuthorizeResult.ALLOW | AuthorizeResult.DENY) {
       defaultCredentials: mockCredentials.user('user:default/jane'),
     }),
     permissions,
+    identity: {
+      resolve: async () =>
+        ({ userEntityRef: 'user:default/jane', email: caller.email } as any),
+    },
   });
   const a = express().use(express.json()).use(router).use(mockErrorHandler());
   return { a, runner, permissions };
@@ -44,9 +51,10 @@ describe('POST /v1/admin/jobs/:name/run', () => {
       status: 'OK',
       summary: { expired: 0 },
     });
+    // Review LOT-002 (smaller observation): the actor is the lowercased e-mail, as everywhere (SUITE.md §5).
     expect(runner.run).toHaveBeenCalledWith('purge', {
       trigger: 'MANUAL',
-      actor: 'user:default/jane',
+      actor: 'jane.doe@example.com',
     });
     expect(permissions.authorize).toHaveBeenCalledWith(
       [
@@ -58,6 +66,17 @@ describe('POST /v1/admin/jobs/:name/run', () => {
       ],
       expect.anything(),
     );
+  });
+
+  it('records the entity ref when the catalog gives the caller no e-mail', async () => {
+    const { a, runner } = app(AuthorizeResult.ALLOW, {});
+    expect((await request(a).post('/v1/admin/jobs/purge/run')).status).toBe(
+      200,
+    );
+    expect(runner.run).toHaveBeenCalledWith('purge', {
+      trigger: 'MANUAL',
+      actor: 'user:default/jane',
+    });
   });
 
   it('refuses a caller without gca.superadmin.jobs.trigger', async () => {

@@ -13,6 +13,7 @@ import {
   GcpCoreError,
   toErrorBody,
 } from '@belayline/backstage-plugin-gcp-core-common';
+import type { UserIdentityResolver } from '@belayline/backstage-plugin-gcp-core-node';
 import type { Request, Response } from 'express';
 import Router from 'express-promise-router';
 import type { JobRunner } from './runner';
@@ -25,6 +26,8 @@ export function createJobsRouter(opts: {
   runner: Pick<JobRunner, 'has' | 'run'>;
   httpAuth: HttpAuthService;
   permissions: PermissionsService;
+  /** The actor recorded on the run is the caller's lowercased e-mail (SUITE.md §5), else its entity ref. */
+  identity: UserIdentityResolver;
 }) {
   const router = Router();
   router.post(
@@ -49,9 +52,12 @@ export function createJobsRouter(opts: {
         fail(res, new GcpCoreError('NOT_FOUND', `unknown job ${name}`));
         return;
       }
+      const { email } = await opts.identity.resolve(credentials);
       const result = await opts.runner.run(name, {
         trigger: 'MANUAL',
-        actor: credentials.principal.userEntityRef,
+        actor: email
+          ? email.trim().toLowerCase()
+          : credentials.principal.userEntityRef,
       });
       res.status(result.status === 'SKIPPED_LOCKED' ? 409 : 200).json(result);
     },
