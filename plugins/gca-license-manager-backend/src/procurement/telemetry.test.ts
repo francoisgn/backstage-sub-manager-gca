@@ -30,18 +30,12 @@ describeWithDatabase('api_calls telemetry (PostgreSQL 16)', () => {
       client.assign(order.name, ['b.slow@example.com'], 'UX'),
     ).rejects.toBeInstanceOf(ProcurementError);
     await record.flush();
+    // The recorder writes fire-and-forget on a pool of connections: the insert order (ids) is not the call order.
     const rows = await db
       .knex('api_calls')
-      .orderBy('id')
+      .orderBy(['operation', 'outcome'])
       .select('target', 'operation', 'origin', 'outcome', 'detail');
     expect(rows).toEqual([
-      {
-        target: 'GOOGLE_PROCUREMENT',
-        operation: 'orders.list',
-        origin: 'JOB',
-        outcome: 'OK',
-        detail: null,
-      },
       {
         target: 'GOOGLE_PROCUREMENT',
         operation: 'licensePool.assign',
@@ -54,6 +48,13 @@ describeWithDatabase('api_calls telemetry (PostgreSQL 16)', () => {
         operation: 'licensePool.assign',
         origin: 'UX',
         outcome: 'TIMEOUT',
+        detail: null,
+      },
+      {
+        target: 'GOOGLE_PROCUREMENT',
+        operation: 'orders.list',
+        origin: 'JOB',
+        outcome: 'OK',
         detail: null,
       },
     ]);
