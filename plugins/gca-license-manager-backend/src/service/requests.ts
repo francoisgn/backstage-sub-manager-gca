@@ -322,6 +322,14 @@ export class RequestService {
       trainingAck: r.training_ack,
       dirReasonCode: r.dir_reason_code ?? null,
       dirReason: r.dir_reason ?? null,
+      dirOutcome: r.dir_outcome ?? null,
+      dirValidUntil:
+        r.dir_outcome === 'OK' && r.dir_checked_at
+          ? new Date(
+              new Date(r.dir_checked_at).getTime() +
+                DIRECTORY_CHECK_VALIDITY_MS,
+            ).toISOString()
+          : null,
       escalation: r.escalated_at
         ? {
             orgUnit: r.escalation_org_unit ?? null,

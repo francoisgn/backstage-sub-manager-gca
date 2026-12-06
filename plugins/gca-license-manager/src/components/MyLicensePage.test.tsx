@@ -514,6 +514,8 @@ describe('MyLicensePage', () => {
             trainingAck: false,
             dirReasonCode: null,
             dirReason: null,
+            dirOutcome: 'OK',
+            dirValidUntil: '2030-03-10T09:30:00Z',
             escalation: null,
             failureReason: null,
           },
@@ -530,6 +532,76 @@ describe('MyLicensePage', () => {
       );
       await screen.findByText('You are #2 on the waiting list.');
       expect(submit).toHaveBeenCalledWith(5);
+    });
+  });
+
+  // Review LOT-002 finding 2: a draft the directory could not check, or whose validation expired, is checked again
+  // from its own answers; it never offers a Submit the backend refuses.
+  describe('a draft that is not (or no longer) validated', () => {
+    const draft = (more: object) =>
+      status({
+        form: { ...status().form, durations: status().form.durations },
+        request: {
+          id: 6,
+          status: 'DRAFT',
+          createdAt: '2030-03-10T08:00:00Z',
+          durationCode: '3M',
+          answers: {},
+          trainingAck: false,
+          dirReasonCode: null,
+          dirReason: null,
+          escalation: null,
+          failureReason: null,
+          ...more,
+        } as any,
+      });
+
+    it('directory unavailable: the reason, the check again from the same answers, withdraw', async () => {
+      const createRequest = jest.fn(async () => ({
+        requestId: 6,
+        outcome: 'DRAFT' as const,
+        message: 'The directory validated your request.',
+      }));
+      const a = api(
+        draft({
+          dirOutcome: 'TECHNICAL_KO',
+          dirValidUntil: null,
+          dirReason: 'The enterprise directory is unavailable.',
+        }),
+        { createRequest },
+      );
+      await render(a);
+      expect(
+        screen.getByText('The enterprise directory is unavailable.'),
+      ).toBeInTheDocument();
+      expect(
+        screen.queryByRole('button', { name: 'Submit my request' }),
+      ).not.toBeInTheDocument();
+      expect(screen.queryByText(/validated your request/)).toBeNull();
+      expect(screen.getByLabelText('License duration')).toHaveValue('3M');
+      expect(screen.getByRole('button', { name: 'Withdraw' })).toBeEnabled();
+      fireEvent.click(
+        screen.getByRole('button', { name: 'Check my eligibility' }),
+      );
+      await screen.findByText('The directory validated your request.');
+      expect(createRequest).toHaveBeenCalledWith({
+        trainingAck: false,
+        duration: '3M',
+        answers: {},
+      });
+    });
+
+    it('validation expired: says so and offers the check again', async () => {
+      await render(
+        api(draft({ dirOutcome: 'OK', dirValidUntil: '2030-03-10T08:59:00Z' })),
+      );
+      expect(screen.getByText(/validation has expired/)).toBeInTheDocument();
+      expect(
+        screen.queryByRole('button', { name: 'Submit my request' }),
+      ).not.toBeInTheDocument();
+      expect(
+        screen.getByRole('button', { name: 'Check my eligibility' }),
+      ).toBeEnabled();
     });
   });
 

@@ -508,7 +508,8 @@ function Frame(props: { status: MeStatus; now: Date; act: Act; api: Actions }) {
             </p>
           ) : null}
           {s.lastFailure ? <p>{s.lastFailure}</p> : null}
-          {s.request?.status === 'DRAFT' ? (
+          {s.request?.status === 'DRAFT' &&
+          isValidated(s.request, props.now) ? (
             <>
               <p>The directory validated your request: you can submit it.</p>
               <button
@@ -517,6 +518,23 @@ function Frame(props: { status: MeStatus; now: Date; act: Act; api: Actions }) {
               >
                 Submit my request
               </button>{' '}
+              <button
+                type="button"
+                onClick={() => act(() => api.withdraw(s.request!.id))}
+              >
+                Withdraw
+              </button>
+            </>
+          ) : s.request?.status === 'DRAFT' ? (
+            <>
+              {/* Review LOT-002 finding 2: not validated (directory unavailable) or too old: check again. */}
+              <p>
+                {s.request.dirOutcome === 'OK'
+                  ? 'The directory validation has expired: please check your eligibility again.'
+                  : s.request.dirReason ??
+                    'Your eligibility has not been checked yet.'}
+              </p>
+              <RequestWizard status={s} act={act} api={api} from={s.request} />
               <button
                 type="button"
                 onClick={() => act(() => api.withdraw(s.request!.id))}
@@ -533,6 +551,15 @@ function Frame(props: { status: MeStatus; now: Date; act: Act; api: Actions }) {
 }
 
 type Actions = Omit<GcaLicenseManagerApi, 'getStatus'>;
+
+/** A draft can be submitted only while the directory validation the backend reports is still valid. */
+function isValidated(r: NonNullable<MeStatus['request']>, now: Date): boolean {
+  return (
+    r.dirOutcome === 'OK' &&
+    !!r.dirValidUntil &&
+    new Date(r.dirValidUntil).getTime() > now.getTime()
+  );
+}
 
 /** @public */
 export function MyLicensePage(props: { now?: () => Date }) {

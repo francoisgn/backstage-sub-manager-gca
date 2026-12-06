@@ -294,6 +294,38 @@ describeWithDatabase('RequestService (PostgreSQL 16 + simulators)', () => {
     ).toBe('NEW_REQUEST');
   });
 
+  // Review LOT-002 finding 2: the page tells a validated draft from one the directory could not check, or whose
+  // validation is too old, so it offers the check again instead of a Submit that answers 409.
+  it('the status says whether the draft is validated and until when; a new check after a technical KO validates it', async () => {
+    const { service, advance } = await setup({
+      raw: { directory: { timeoutMs: 50 } },
+    });
+    const ko = await service.directoryCheck('slow.edslow@example.com', body);
+    let s = await service.status('slow.edslow@example.com', { isAdmin: false });
+    expect(s.request).toMatchObject({
+      id: ko.requestId,
+      status: 'DRAFT',
+      dirOutcome: 'TECHNICAL_KO',
+      dirValidUntil: null,
+    });
+    const ok = await service.directoryCheck(ME, body);
+    s = await service.status(ME, { isAdmin: false });
+    const until = new Date(s.request!.dirValidUntil!).getTime();
+    expect(s.request).toMatchObject({ id: ok.requestId, dirOutcome: 'OK' });
+    advance(DIRECTORY_CHECK_VALIDITY_MS - 1000);
+    expect(
+      (await service.status(ME, { isAdmin: false })).request?.dirValidUntil,
+    ).toBe(new Date(until).toISOString());
+    // The same draft is checked again: the validity restarts.
+    advance(2000);
+    await service.directoryCheck(ME, body);
+    s = await service.status(ME, { isAdmin: false });
+    expect(new Date(s.request!.dirValidUntil!).getTime()).toBe(
+      until + DIRECTORY_CHECK_VALIDITY_MS + 1000,
+    );
+    expect((await service.submit(ME, ok.requestId)).outcome).toBe('ASSIGNED');
+  });
+
   it("another user's request is forbidden, an unknown one not found", async () => {
     const { service } = await setup();
     const r = await service.directoryCheck(ME, body);

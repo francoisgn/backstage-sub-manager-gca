@@ -161,8 +161,8 @@ describeWithDatabase(
         );
       expect((await t.ask('jane.doe@example.com')).outcome).toBe('BUFFERED');
       // The first failure is not a retry: two retries reach the maximum of 2.
-    expect(await t.buffer(ctx)).toMatchObject({ entries: 1, BUFFERED: 1 });
-    expect(await t.buffer(ctx)).toMatchObject({ entries: 1, FAILED: 1 });
+      expect(await t.buffer(ctx)).toMatchObject({ entries: 1, BUFFERED: 1 });
+      expect(await t.buffer(ctx)).toMatchObject({ entries: 1, FAILED: 1 });
       expect(await t.status('jane.doe@example.com')).toBe('FAILED');
       const [current] = await db
         .knex('subscriptions')

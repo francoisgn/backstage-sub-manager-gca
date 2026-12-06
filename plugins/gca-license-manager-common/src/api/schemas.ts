@@ -151,6 +151,10 @@ export interface MeStatus {
     trainingAck: boolean;
     dirReasonCode: string | null;
     dirReason: string | null;
+    /** The last directory check: `null` before any, `TECHNICAL_KO` when the directory could not answer. */
+    dirOutcome?: 'OK' | 'FUNCTIONAL_KO' | 'TECHNICAL_KO' | null;
+    /** Until when a draft validated by the directory can be submitted; `null` when it is not validated. */
+    dirValidUntil?: string | null;
     escalation: {
       orgUnit: string | null;
       project: string | null;
