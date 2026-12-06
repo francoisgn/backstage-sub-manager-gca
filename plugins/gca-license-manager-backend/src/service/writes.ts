@@ -1,0 +1,34 @@
+/**
+ * Local guard around gcp-core `shadowWrite()` (coordinator defect class 7, until the gcp-core pin that fixes it):
+ * when the external write succeeded and only its audit row failed, the write is reported as executed (and the audit
+ * failure logged), never as a failed write. A failed write is never retried on that error: Google already applied it.
+ */
+import {
+  shadowWrite,
+  ShadowWriteOptions,
+  ShadowWriteResult,
+} from '@belayline/backstage-plugin-gcp-core-node';
+
+export async function guardedShadowWrite<T>(
+  options: ShadowWriteOptions<T>,
+): Promise<ShadowWriteResult<T>> {
+  let done: { result: T } | undefined;
+  try {
+    return await shadowWrite({
+      ...options,
+      write: async () => {
+        const result = await options.write();
+        done = { result };
+        return result;
+      },
+    });
+  } catch (e) {
+    if (!done) throw e;
+    options.logger.error(
+      `${options.action} on ${options.target} succeeded but its audit row was not written: ${
+        e instanceof Error ? e.message : String(e)
+      }`,
+    );
+    return { executed: true, result: done.result };
+  }
+}

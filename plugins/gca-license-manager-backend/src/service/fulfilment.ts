@@ -3,7 +3,7 @@
  *
  * Behavioural oracle (ADR 0003): internal/service/fulfil.go:47-362 at 1cb8855, docs/wiki/Request-Lifecycle.md.
  * The only critical section is the seat reservation (PostgreSQL advisory lock through gcp-core, a few ms and one
- * pool read): slow Google calls never run under the lock. Every external write goes through `shadowWrite()`.
+ * pool read): slow Google calls never run under the lock. Every external write goes through `shadowWrite()` (guarded, `writes.ts`).
  */
 import type { LoggerService } from '@backstage/backend-plugin-api';
 import {
@@ -16,13 +16,13 @@ import {
 import { GcpCoreError } from '@belayline/backstage-plugin-gcp-core-common';
 import {
   AuditLog,
-  shadowWrite,
   withAdvisoryLock,
 } from '@belayline/backstage-plugin-gcp-core-node';
 import type { GcaCredentialsProvider } from '@belayline/backstage-plugin-gca-license-manager-node';
 import { Knex } from 'knex';
 import { ProcurementClient, ProcurementError } from '../procurement/client';
 import { CredentialsError } from './credentials';
+import { guardedShadowWrite } from './writes';
 
 export const POOL_LOCK = 'gca-license-manager:pool';
 
@@ -341,7 +341,7 @@ export class FulfilmentService {
     stage: BufferStage,
     fn: () => Promise<void>,
   ) {
-    const r = await shadowWrite({
+    const r = await guardedShadowWrite({
       shadowMode: this.options.shadowMode,
       logger: this.options.logger,
       audit: this.options.audit,

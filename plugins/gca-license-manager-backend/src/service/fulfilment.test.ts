@@ -1,5 +1,6 @@
 import { mockServices } from '@backstage/backend-test-utils';
 import {
+  AuditLog,
   createDatabaseAuditLog,
   createSimulatedCloudIdentityGroupsClient,
   withAdvisoryLock,
@@ -43,6 +44,7 @@ describeWithDatabase('FulfilmentService (PostgreSQL 16 + simulators)', () => {
       shadowMode?: boolean;
       current?: boolean;
       credentials?: 'groups' | 'simulated';
+      audit?: AuditLog;
     } = {},
   ) {
     const procurement = new SimulatedProcurement({
@@ -67,7 +69,9 @@ describeWithDatabase('FulfilmentService (PostgreSQL 16 + simulators)', () => {
         opts.credentials === 'simulated'
           ? createSimulatedCredentials()
           : createGroupsCredentials(groups, [GROUP]),
-      audit: createDatabaseAuditLog({ knex: db.knex, table: 'gca_audit_log' }),
+      audit:
+        opts.audit ??
+        createDatabaseAuditLog({ knex: db.knex, table: 'gca_audit_log' }),
       logger: mockServices.logger.mock(),
       shadowMode: opts.shadowMode ?? false,
       durations: [{ code: '1M', days: 30 }],
@@ -121,6 +125,23 @@ describeWithDatabase('FulfilmentService (PostgreSQL 16 + simulators)', () => {
       status: 'ASSIGNED',
       assignment_id: a.id,
     });
+  });
+
+  // Coordinator defect class 7: an audit failure after Google's write is not a failed write.
+  it('keeps the assignment when only the audit of an executed write fails', async () => {
+    const audit = {
+      append: jest.fn(async () => {
+        throw new Error('audit table unavailable');
+      }),
+      list: jest.fn(),
+      iterate: jest.fn(),
+    } as unknown as AuditLog;
+    const { service, procurement, draft, request } = await setup({ audit });
+    const assign = jest.spyOn(procurement, 'assign');
+    const id = await draft('jane.doe@example.com');
+    expect((await service.submit(id, {})).outcome).toBe('ASSIGNED');
+    expect(assign).toHaveBeenCalledTimes(1);
+    expect((await request(id)).status).toBe('ASSIGNED');
   });
 
   // oracle: internal/service/service_test.go:90-107 (TestQueue)

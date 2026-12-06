@@ -11,10 +11,10 @@ import type { EndReason } from '@belayline/backstage-plugin-gca-license-manager-
 import type { GcaCredentialsProvider } from '@belayline/backstage-plugin-gca-license-manager-node';
 import {
   AuditLog,
-  shadowWrite,
 } from '@belayline/backstage-plugin-gcp-core-node';
 import { Knex } from 'knex';
 import type { CallOrigin, ProcurementClient } from '../procurement/client';
+import { guardedShadowWrite } from './writes';
 
 // oracle: internal/service/admin.go:21
 export const UNASSIGN_CHUNK = 100;
@@ -71,7 +71,7 @@ export class LicenseRemoval {
         const chunk = list.slice(i, i + UNASSIGN_CHUNK);
         const emails = chunk.map(l => l.userEmail);
         try {
-          const r = await shadowWrite({
+          const r = await guardedShadowWrite({
             shadowMode,
             logger,
             audit,
@@ -123,7 +123,7 @@ export class LicenseRemoval {
   private async revoke(email: string, actor: string) {
     const { credentials, logger, audit, shadowMode } = this.options;
     try {
-      await shadowWrite({
+      await guardedShadowWrite({
         shadowMode,
         logger,
         audit,
