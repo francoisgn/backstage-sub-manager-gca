@@ -34,7 +34,9 @@ export function registerGcaJobs(opts: {
   );
   // A freed seat or a buffered request that moved on: the waiting list is served now, not at the next run.
   const kicks = new Set<Promise<void>>();
+  // A queue job switched off (`jobs.queue.enabled: false`) is not started by a kick either (review LOT-002 finding 8).
   const kickQueue = (by: string) => () => {
+    if (!config.jobs.queue.enabled) return;
     const p: Promise<void> = runner
       .run('queue', { trigger: 'MANUAL', actor: `system:${by}` })
       .then(

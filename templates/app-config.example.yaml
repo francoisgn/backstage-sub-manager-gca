@@ -115,6 +115,8 @@ gcaLicenseManager:
   # Scheduled jobs (spec §7.4): each runs on its built-in schedule (buffer-retry and queue every 7 min, offset;
   # subscription-refresh every 3 h; purge hourly; directory-recheck 02:00; housekeeping 03:30) under its own lock,
   # and every run is recorded in job_runs. `cron` (5 or 6 fields) replaces a schedule; `enabled: false` stops it.
+  # A job switched off (`enabled: false`) is not scheduled; `queue` off also stops the immediate queue runs after a
+  # freed seat. *Run now* still runs it.
   jobs:
     purge:
       enabled: true

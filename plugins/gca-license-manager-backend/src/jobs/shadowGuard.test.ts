@@ -1,5 +1,8 @@
 import { mockServices } from '@backstage/backend-test-utils';
-import { readGcaConfig } from '@belayline/backstage-plugin-gca-license-manager-common';
+import {
+  GCA_JOB_NAMES,
+  readGcaConfig,
+} from '@belayline/backstage-plugin-gca-license-manager-common';
 import { createSimulatedCloudIdentityGroupsClient } from '@belayline/backstage-plugin-gcp-core-node';
 import {
   createTestDatabase,
@@ -246,16 +249,7 @@ describeWithDatabase('shadow mode guard (PostgreSQL 16 + simulators)', () => {
 
   it('runs every job the plugin registers', async () => {
     const r = await scenario(true, 'registry');
-    expect(new Set(r.names)).toEqual(
-      new Set([
-        'housekeeping',
-        'queue',
-        'buffer-retry',
-        'purge',
-        'subscription-refresh',
-        'directory-recheck',
-      ]),
-    );
+    expect(new Set(r.names)).toEqual(new Set(GCA_JOB_NAMES));
   });
 
   for (const order of ['registry', 'reverse'] as const) {
