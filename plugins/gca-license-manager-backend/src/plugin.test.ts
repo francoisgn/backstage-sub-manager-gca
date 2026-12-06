@@ -49,6 +49,7 @@ describe('gcaLicenseManagerPlugin jobs', () => {
     expect(ids.sort()).toEqual(
       [
         'buffer-retry',
+        'directory-recheck',
         'housekeeping',
         'purge',
         'queue',

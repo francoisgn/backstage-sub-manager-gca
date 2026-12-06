@@ -142,6 +142,27 @@ describeWithDatabase('RequestService (PostgreSQL 16 + simulators)', () => {
     expect(s.shadowMode).toBe(false);
   });
 
+  it('re-checks the eligibility of a holder on today’s directory values, training considered attested (#23)', async () => {
+    const { service } = await setup({
+      raw: { policy: { eligibility: { requireTrainingAttestation: true } } },
+    });
+    const account = {
+      email: ME,
+      status: 'ACTIVE',
+      isExternal: false,
+      eligibilityCode: 'SIM0001',
+    };
+    expect(await service.recheckEligibility(ME, account)).toEqual({
+      eligible: true,
+    });
+    expect(
+      await service.recheckEligibility(ME, {
+        ...account,
+        eligibilityCode: 'BADCODE9',
+      }),
+    ).toMatchObject({ eligible: false });
+  });
+
   it('directory OK then submit assigns the license and sends the confirmation', async () => {
     const { service, outbox, hooks } = await setup();
     const check = await service.directoryCheck(ME, body);

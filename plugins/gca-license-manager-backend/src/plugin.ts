@@ -28,6 +28,7 @@ import { applyMigrations } from './database/migrations';
 import { GcaExtensions } from './extensions';
 import { createHousekeepingJob } from './jobs/housekeeping';
 import { createBufferRetryJob } from './jobs/bufferRetry';
+import { createDirectoryRecheckJob } from './jobs/directoryRecheck';
 import { createPurgeJob } from './jobs/purge';
 import { createQueueJob } from './jobs/queue';
 import { createSubscriptionRefreshJob } from './jobs/subscriptionRefresh';
@@ -218,6 +219,19 @@ export const gcaLicenseManagerPlugin = createBackendPlugin({
             maxCredentialChanges:
               settings.config.credentials.reconcileMaxChangesPerRun,
             onRefreshed: kickQueue('subscription-refresh'),
+          }),
+        );
+        runner.register(
+          'directory-recheck',
+          createDirectoryRecheckJob({
+            knex,
+            directory: services.directory,
+            decide: (email, account) =>
+              services.requests.recheckEligibility(email, account),
+            settings: settings.config.policy.directoryRecheck,
+            allowedStatuses:
+              settings.config.policy.eligibility.allowedAccountStatuses,
+            timeoutMs: settings.config.directory.timeoutMs,
           }),
         );
         await scheduleJobs({ scheduler, runner, jobs: settings.config.jobs });

@@ -527,6 +527,17 @@ export class RequestService {
     };
   }
 
+  /**
+   * The eligibility of a current holder on today's directory values, for the directory re-check (spec §7.4): the
+   * same rules as a request, with the training considered attested (it was, at the request).
+   */
+  async recheckEligibility(
+    email: string,
+    account: Awaited<ReturnType<GcaDirectoryProvider['lookupUser']>>,
+  ): Promise<EligibilityDecision> {
+    return this.eligibility(email, account, {}, true);
+  }
+
   /** Built-in rules, then the adopter's rules by ascending order (spec §8.2). */
   private async eligibility(
     email: string,

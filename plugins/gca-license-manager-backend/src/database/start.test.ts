@@ -15,6 +15,8 @@ describeWithDatabase('database on start', () => {
         features: [
           gcaLicenseManagerPlugin,
           mockServices.database.factory({ knex: db.knex }),
+          // The jobs are tested on their own; here only the start matters.
+          mockServices.scheduler.factory({ skipTaskRunOnStartup: true }),
         ],
       });
       expect(await db.knex.schema.hasTable('license_assignments')).toBe(true);

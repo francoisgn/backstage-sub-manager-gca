@@ -4,7 +4,10 @@
  */
 import type { LoggerService } from '@backstage/backend-plugin-api';
 import type { GcaConfig } from '@belayline/backstage-plugin-gca-license-manager-common';
-import type { GcaCredentialsProvider } from '@belayline/backstage-plugin-gca-license-manager-node';
+import type {
+  GcaCredentialsProvider,
+  GcaDirectoryProvider,
+} from '@belayline/backstage-plugin-gca-license-manager-node';
 import {
   createDatabaseAuditLog,
   GcpCoreService,
@@ -43,6 +46,7 @@ export const SIMULATOR_ACTOR = 'system:simulator';
 
 export interface GcaServices {
   procurement: ProcurementClient;
+  directory: GcaDirectoryProvider;
   credentials: GcaCredentialsProvider;
   fulfilment: FulfilmentService;
   removal: LicenseRemoval;
@@ -111,8 +115,7 @@ export async function seedSimulation(
       .ignore();
   }
   if (config.gcp.mode === 'simulated') {
-    if (await knex('subscriptions').where({ is_current: true }).first())
-      return;
+    if (await knex('subscriptions').where({ is_current: true }).first()) return;
     const [order] = await procurement.listOrders('JOB');
     if (!order) return;
     await knex('subscriptions')
@@ -185,7 +188,8 @@ export function createGcaServices(opts: {
         ? fromGcpCoreDirectory(gcpCore.directory, config.directory.fieldMapping)
         : createSimulatedDirectory({
             eligibilityCode: config.directory.simulatedCode,
-            status: config.policy.eligibility.allowedAccountStatuses[0] ?? 'ACTIVE',
+            status:
+              config.policy.eligibility.allowedAccountStatuses[0] ?? 'ACTIVE',
           });
   const requests = new RequestService({
     knex,
@@ -201,6 +205,7 @@ export function createGcaServices(opts: {
   });
   return {
     procurement,
+    directory,
     credentials,
     fulfilment,
     removal,
