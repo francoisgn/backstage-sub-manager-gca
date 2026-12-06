@@ -248,11 +248,23 @@ function Question(props: {
 }
 
 /** Steps 1-5 of spec §4.2: identity, training, duration, usage details, then the directory check. */
-function RequestWizard(props: { status: MeStatus; act: Act; api: Actions }) {
-  const { status: s, act, api } = props;
+function RequestWizard(props: {
+  status: MeStatus;
+  act: Act;
+  api: Actions;
+  /** The previous request, whose duration and answers pre-fill the form (Rejected state). */
+  from?: { durationCode: string; answers: Record<string, string> };
+}) {
+  const { status: s, act, api, from } = props;
   const [trainingAck, setTrainingAck] = useState(false);
-  const [duration, setDuration] = useState(s.form.defaultDuration);
-  const [answers, setAnswers] = useState<Record<string, string>>({});
+  const [duration, setDuration] = useState(
+    from && s.form.durations.some(d => d.code === from.durationCode)
+      ? from.durationCode
+      : s.form.defaultDuration,
+  );
+  const [answers, setAnswers] = useState<Record<string, string>>(
+    from?.answers ?? {},
+  );
   const blocked = s.form.trainingRequired && !trainingAck;
   return (
     <form
@@ -438,6 +450,8 @@ function Frame(props: { status: MeStatus; now: Date; act: Act; api: Actions }) {
               ))}
             </tbody>
           </table>
+          <h3>Submit a new request</h3>
+          <RequestWizard status={s} act={act} api={api} from={s.request} />
         </section>
       );
     case 'WAITING_LIST':

@@ -584,4 +584,49 @@ describe('MyLicensePage', () => {
       reason: 'I maintain the billing services.',
     });
   });
+
+  it('REJECTED: a new request starts from the previous answers', async () => {
+    const createRequest = jest.fn(async () => ({
+      requestId: 6,
+      outcome: 'DRAFT' as const,
+      message: 'Validated.',
+    }));
+    await render(
+      api(
+        status({
+          state: 'REJECTED',
+          form: {
+            ...status().form,
+            questions: [
+              { id: 'project', label: 'Project', type: 'text', required: true },
+            ],
+          },
+          request: {
+            id: 5,
+            status: 'REJECTED',
+            createdAt: '2030-03-01T08:00:00Z',
+            durationCode: '3M',
+            answers: { project: 'Billing revamp' },
+            trainingAck: false,
+            dirReasonCode: 'CODE_NOT_ALLOWED',
+            dirReason: 'Not allowed.',
+            escalation: null,
+            failureReason: null,
+          },
+        }),
+        { createRequest },
+      ),
+    );
+    expect(screen.getByLabelText('Project')).toHaveValue('Billing revamp');
+    expect(screen.getByLabelText('License duration')).toHaveValue('3M');
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Check my eligibility' }),
+    );
+    await screen.findByText('Validated.');
+    expect(createRequest).toHaveBeenCalledWith({
+      trainingAck: false,
+      duration: '3M',
+      answers: { project: 'Billing revamp' },
+    });
+  });
 });
