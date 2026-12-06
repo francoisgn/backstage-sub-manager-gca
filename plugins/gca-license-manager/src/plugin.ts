@@ -1,6 +1,51 @@
-import { createFrontendPlugin } from '@backstage/frontend-plugin-api';
-import { createPlugin } from '@backstage/core-plugin-api';
+import {
+  createApiFactory as createLegacyApiFactory,
+  createPlugin,
+  createRoutableExtension,
+  createRouteRef as createLegacyRouteRef,
+  discoveryApiRef as legacyDiscoveryApiRef,
+  fetchApiRef as legacyFetchApiRef,
+} from '@backstage/core-plugin-api';
+import {
+  ApiBlueprint,
+  createApiFactory,
+  createFrontendPlugin,
+  createRouteRef,
+  discoveryApiRef,
+  fetchApiRef,
+  PageBlueprint,
+} from '@backstage/frontend-plugin-api';
 import { GCA_LICENSE_MANAGER_PLUGIN_ID } from '@belayline/backstage-plugin-gca-license-manager-common';
+import { createElement } from 'react';
+import { GcaLicenseManagerClient, gcaLicenseManagerApiRef } from './api';
+
+/** Default path of the plugin page (spec §4.1); adopters change it with the page extension's `path` config. */
+export const GCA_LICENSE_MANAGER_PATH = '/gca-licenses';
+
+const rootRouteRef = createRouteRef();
+
+const gcaLicenseManagerApi = ApiBlueprint.make({
+  params: defineParams =>
+    defineParams(
+      createApiFactory({
+        api: gcaLicenseManagerApiRef,
+        deps: { discoveryApi: discoveryApiRef, fetchApi: fetchApiRef },
+        factory: deps => new GcaLicenseManagerClient(deps),
+      }),
+    ),
+});
+
+const myLicensePage = PageBlueprint.make({
+  params: {
+    path: GCA_LICENSE_MANAGER_PATH,
+    routeRef: rootRouteRef,
+    title: 'GCA licenses',
+    loader: () =>
+      import('./components/MyLicensePage').then(m =>
+        createElement(m.MyLicensePage),
+      ),
+  },
+});
 
 /**
  * Frontend plugin of the GCA license manager (new frontend system).
@@ -10,7 +55,12 @@ import { GCA_LICENSE_MANAGER_PLUGIN_ID } from '@belayline/backstage-plugin-gca-l
 export const gcaLicenseManagerPlugin = createFrontendPlugin({
   pluginId: GCA_LICENSE_MANAGER_PLUGIN_ID,
   info: { packageJson: () => import('../package.json') },
-  extensions: [],
+  routes: { root: rootRouteRef },
+  extensions: [gcaLicenseManagerApi, myLicensePage],
+});
+
+const legacyRootRouteRef = createLegacyRouteRef({
+  id: GCA_LICENSE_MANAGER_PLUGIN_ID,
 });
 
 /**
@@ -20,4 +70,29 @@ export const gcaLicenseManagerPlugin = createFrontendPlugin({
  */
 export const gcaLicenseManagerLegacyPlugin = createPlugin({
   id: GCA_LICENSE_MANAGER_PLUGIN_ID,
+  apis: [
+    createLegacyApiFactory({
+      api: gcaLicenseManagerApiRef,
+      deps: {
+        discoveryApi: legacyDiscoveryApiRef,
+        fetchApi: legacyFetchApiRef,
+      },
+      factory: deps => new GcaLicenseManagerClient(deps),
+    }),
+  ],
+  routes: { root: legacyRootRouteRef },
 });
+
+/**
+ * The *My License* page for the legacy frontend system: mount it at `/gca-licenses` in the app's routes.
+ *
+ * @public
+ */
+export const GcaLicenseManagerPage = gcaLicenseManagerLegacyPlugin.provide(
+  createRoutableExtension({
+    name: 'GcaLicenseManagerPage',
+    component: () =>
+      import('./components/MyLicensePage').then(m => m.MyLicensePage),
+    mountPoint: legacyRootRouteRef,
+  }),
+);

@@ -84,7 +84,9 @@ owners refuse a MANAGER membership for the backend identity.
 
 **Do**: add `@belayline/backstage-plugin-gca-license-manager-backend` to `packages/backend` and wire it as in
 [`templates/backend-wiring.ts`](templates/backend-wiring.ts); add `@belayline/backstage-plugin-gca-license-manager` to
-`packages/app` as in [`templates/frontend-wiring.tsx`](templates/frontend-wiring.tsx). Until npm publication the
+`packages/app` as in [`templates/frontend-wiring.tsx`](templates/frontend-wiring.tsx): the *My License* page is served
+at `/gca-licenses` (another path through the page extension's `path` setting in the new frontend system, or the
+route you choose in the legacy one). Until npm publication the
 packages are consumed from git (SUITE.md §2). The backend depends on `@belayline/backstage-plugin-gcp-core-common` and
 `@belayline/backstage-plugin-gcp-core-node` pinned by commit: copy their two lines from the `resolutions` of this
 repository's root `package.json` into the `resolutions` of your root `package.json`, so that Yarn resolves them to the
