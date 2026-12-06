@@ -35,6 +35,29 @@ describe('gcaLicenseManagerPlugin', () => {
   });
 });
 
+describe('gcaLicenseManagerPlugin jobs', () => {
+  it('schedules every job it implements, each under its own task id', async () => {
+    const scheduleTask = jest.fn(async (_task: { id: string }) => {});
+    await startTestBackend({
+      features: [
+        gcaLicenseManagerPlugin,
+        noDatabase(),
+        mockServices.scheduler.mock({ scheduleTask }).factory,
+      ],
+    });
+    const ids = scheduleTask.mock.calls.map(([task]) => task.id);
+    expect(ids.sort()).toEqual(
+      [
+        'buffer-retry',
+        'housekeeping',
+        'purge',
+        'queue',
+        'subscription-refresh',
+      ].map(j => `gca-license-manager:${j}`),
+    );
+  });
+});
+
 describe('gcaLicenseManagerPlugin /v1/me', () => {
   it('mounts the end-user routes behind authentication', async () => {
     const { server } = await startTestBackend({

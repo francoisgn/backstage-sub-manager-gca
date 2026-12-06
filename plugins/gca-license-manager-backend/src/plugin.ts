@@ -19,6 +19,7 @@ import {
 } from '@belayline/backstage-plugin-gca-license-manager-node';
 import { catalogServiceRef } from '@backstage/plugin-catalog-node';
 import {
+  createDatabaseAuditLog,
   createUserIdentityResolver,
   gcpCoreServiceRef,
 } from '@belayline/backstage-plugin-gcp-core-node';
@@ -29,11 +30,12 @@ import { createHousekeepingJob } from './jobs/housekeeping';
 import { createBufferRetryJob } from './jobs/bufferRetry';
 import { createPurgeJob } from './jobs/purge';
 import { createQueueJob } from './jobs/queue';
+import { createSubscriptionRefreshJob } from './jobs/subscriptionRefresh';
 import { createJobsRouter } from './jobs/router';
 import { JobRunner } from './jobs/runner';
 import { scheduleJobs } from './jobs/schedule';
 import { createMeRouter } from './service/meRouter';
-import { createGcaServices, seedSimulation } from './wiring';
+import { AUDIT_TABLE, createGcaServices, seedSimulation } from './wiring';
 
 /**
  * Backend plugin of the GCA license manager (New Backend System, ADR 0001).
@@ -200,6 +202,22 @@ export const gcaLicenseManagerPlugin = createBackendPlugin({
             shadowMode: settings.config.shadowMode,
             usageProvider: extensions.usage,
             onSeatsFreed: kickQueue('purge'),
+          }),
+        );
+        runner.register(
+          'subscription-refresh',
+          createSubscriptionRefreshJob({
+            knex,
+            procurement: services.procurement,
+            credentials: services.credentials,
+            notifier: services.notifier,
+            audit: createDatabaseAuditLog({ knex, table: AUDIT_TABLE }),
+            logger,
+            detection: () => settings.config.gcp,
+            shadowMode: settings.config.shadowMode,
+            maxCredentialChanges:
+              settings.config.credentials.reconcileMaxChangesPerRun,
+            onRefreshed: kickQueue('subscription-refresh'),
           }),
         );
         await scheduleJobs({ scheduler, runner, jobs: settings.config.jobs });

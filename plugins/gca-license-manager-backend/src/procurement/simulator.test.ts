@@ -89,4 +89,20 @@ describe('SimulatedProcurement', () => {
     expect(orders.map(o => o.name)).toContain(next);
     expect(orders).toHaveLength(2);
   });
+
+  it('cancels an order (every line item cancelled) and changes its seats, for the history scenarios', async () => {
+    const sim = make();
+    const [{ name }] = await sim.listOrders('JOB');
+    sim.setSeats(name, 0);
+    expect(await sim.getLicensePool(name, 'JOB')).toMatchObject({
+      total: 0,
+      available: 0,
+    });
+    sim.cancel(name);
+    const [order] = await sim.listOrders('JOB');
+    expect(order.lineItems).toEqual([]);
+    expect(order.cancelledLineItems?.[0].lineItemInfo?.offer).toBe(
+      'services/simulated-gca/standardOffers/simulated',
+    );
+  });
 });

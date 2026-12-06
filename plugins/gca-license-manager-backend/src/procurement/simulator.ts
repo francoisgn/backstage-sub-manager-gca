@@ -69,6 +69,21 @@ export class SimulatedProcurement implements ProcurementClient {
     return name;
   }
 
+  /** Changes the pool size of an order (a pool reading 0 keeps the last known seats in the history). */
+  setSeats(order: string, seats: number): void {
+    this.get(order, 'setSeats').seats = seats;
+  }
+
+  /** Cancels every line item of an order, as Google reports a cancelled order. */
+  cancel(order: string): void {
+    const o = this.get(order, 'cancel').order;
+    o.cancelledLineItems = [
+      ...(o.cancelledLineItems ?? []),
+      ...(o.lineItems ?? []),
+    ];
+    o.lineItems = [];
+  }
+
   private get(order: string, operation: string): SimOrder {
     const o = this.orders.get(order);
     if (!o) throw new ProcurementError(operation, 'NOT_FOUND', 404);
