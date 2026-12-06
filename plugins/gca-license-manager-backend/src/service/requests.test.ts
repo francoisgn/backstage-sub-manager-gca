@@ -284,6 +284,24 @@ describeWithDatabase('RequestService (PostgreSQL 16 + simulators)', () => {
     });
   });
 
+  // Defect class 8: the ownership guard is what refuses these (the fulfilment target check does not run).
+  it("another user cannot withdraw or escalate someone else's request", async () => {
+    const { service } = await setup();
+    const mine = await service.directoryCheck(ME, body);
+    await expect(
+      service.withdraw('other.user@example.com', mine.requestId),
+    ).rejects.toMatchObject({ code: 'FORBIDDEN' });
+    const ko = await service.directoryCheck('john.ko@example.com', body);
+    await expect(
+      service.escalate('other.user@example.com', ko.requestId, escalation),
+    ).rejects.toMatchObject({ code: 'FORBIDDEN' });
+    expect(
+      (await db.knex('license_requests').orderBy('id').select('status')).map(
+        r => r.status,
+      ),
+    ).toEqual(['DRAFT', 'DIRECTORY_KO']);
+  });
+
   it('a directory validation older than one hour must be done again', async () => {
     const { service, advance } = await setup();
     const r = await service.directoryCheck(ME, body);
