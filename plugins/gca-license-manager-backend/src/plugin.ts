@@ -26,7 +26,9 @@ import Router from 'express-promise-router';
 import { applyMigrations } from './database/migrations';
 import { GcaExtensions } from './extensions';
 import { createHousekeepingJob } from './jobs/housekeeping';
+import { createBufferRetryJob } from './jobs/bufferRetry';
 import { createPurgeJob } from './jobs/purge';
+import { createQueueJob } from './jobs/queue';
 import { createJobsRouter } from './jobs/router';
 import { JobRunner } from './jobs/runner';
 import { scheduleJobs } from './jobs/schedule';
@@ -161,6 +163,32 @@ export const gcaLicenseManagerPlugin = createBackendPlugin({
           'housekeeping',
           createHousekeepingJob({ knex, retention: settings.config.retention }),
         );
+        // A freed seat or a buffered request that moved on: the waiting list is served now, not at the next run.
+        const kickQueue = (by: string) => () => {
+          runner
+            .run('queue', { trigger: 'MANUAL', actor: `system:${by}` })
+            .catch(e => logger.warn(`queue run after ${by}: ${String(e)}`));
+        };
+        runner.register(
+          'queue',
+          createQueueJob({
+            knex,
+            fulfilment: services.fulfilment,
+            requests: services.requests,
+            shadowMode: settings.config.shadowMode,
+          }),
+        );
+        runner.register(
+          'buffer-retry',
+          createBufferRetryJob({
+            knex,
+            fulfilment: services.fulfilment,
+            requests: services.requests,
+            logger,
+            shadowMode: settings.config.shadowMode,
+            onProgress: kickQueue('buffer-retry'),
+          }),
+        );
         runner.register(
           'purge',
           createPurgeJob({
@@ -171,6 +199,7 @@ export const gcaLicenseManagerPlugin = createBackendPlugin({
             reclaimMaxShare: settings.config.policy.reclaimMaxShare,
             shadowMode: settings.config.shadowMode,
             usageProvider: extensions.usage,
+            onSeatsFreed: kickQueue('purge'),
           }),
         );
         await scheduleJobs({ scheduler, runner, jobs: settings.config.jobs });
