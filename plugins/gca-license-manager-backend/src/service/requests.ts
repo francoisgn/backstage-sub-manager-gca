@@ -45,6 +45,7 @@ import {
   SHADOW_FAILURE_MESSAGE,
 } from './fulfilment';
 import type { Notifier } from './notifier';
+import { auditIn } from './writes';
 
 // oracle: internal/service/request.go:145-147
 export const DIRECTORY_UNAVAILABLE_MESSAGE =
@@ -668,17 +669,26 @@ export class RequestService {
     if (now.getTime() < opensAt)
       throw conflict(`Renewal opens on ${new Date(opensAt).toISOString().slice(0, 10)}.`);
     const next = new Date(expiresAt.getTime() + duration.days * DAY_MS);
-    const n = await this.knex('license_assignments')
-      .where({ id: a.id, expires_at: a.expires_at })
-      .whereNull('ended_at')
-      .update({ expires_at: next, duration_code: code });
-    if (n !== 1) throw conflict('The license changed meanwhile, please refresh the page.');
-    await this.options.audit.append({
-      actor: email,
-      action: 'license.renew',
-      target: email,
-      dryRun: false,
-      details: { assignmentId: Number(a.id), from: expiresAt.toISOString(), to: next.toISOString(), duration: code },
+    // The extension and its audit row commit together (defect class 2).
+    await this.knex.transaction(async trx => {
+      const n = await trx('license_assignments')
+        .where({ id: a.id, expires_at: a.expires_at })
+        .whereNull('ended_at')
+        .update({ expires_at: next, duration_code: code });
+      if (n !== 1)
+        throw conflict('The license changed meanwhile, please refresh the page.');
+      await auditIn(trx).append({
+        actor: email,
+        action: 'license.renew',
+        target: email,
+        dryRun: false,
+        details: {
+          assignmentId: Number(a.id),
+          from: expiresAt.toISOString(),
+          to: next.toISOString(),
+          duration: code,
+        },
+      });
     });
     return {
       requestId: Number(a.request_id ?? 0),

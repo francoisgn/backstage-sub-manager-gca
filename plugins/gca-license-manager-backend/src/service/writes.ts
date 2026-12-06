@@ -4,10 +4,13 @@
  * failure logged), never as a failed write. A failed write is never retried on that error: Google already applied it.
  */
 import {
+  AuditLog,
+  createDatabaseAuditLog,
   shadowWrite,
   ShadowWriteOptions,
   ShadowWriteResult,
 } from '@belayline/backstage-plugin-gcp-core-node';
+import type { Knex } from 'knex';
 
 export async function guardedShadowWrite<T>(
   options: ShadowWriteOptions<T>,
@@ -31,4 +34,15 @@ export async function guardedShadowWrite<T>(
     );
     return { executed: true, result: done.result };
   }
+}
+
+/** The plugin's audit table (SUITE.md §5, ADR 0005). */
+export const AUDIT_TABLE = 'gca_audit_log';
+
+/**
+ * The audit log bound to a transaction (coordinator defect class 2): the audit row commits or rolls back with the
+ * state change it records, never after it.
+ */
+export function auditIn(trx: Knex.Transaction): AuditLog {
+  return createDatabaseAuditLog({ knex: trx, table: AUDIT_TABLE });
 }

@@ -13,6 +13,7 @@ import {
   TestDatabase,
 } from '../__testUtils__/testDatabase';
 import { applyMigrations } from '../database/migrations';
+import { failAuditOf } from '../__testUtils__/auditFailure';
 import { SimulatedProcurement } from '../procurement/simulator';
 import { createSimulatedCredentials } from './credentials';
 import { createSimulatedDirectory } from './directory';
@@ -329,6 +330,19 @@ describeWithDatabase('RequestService (PostgreSQL 16 + simulators)', () => {
     await expect(service.renew(ME, { duration: 'nope' })).rejects.toMatchObject({
       code: 'INVALID_REQUEST',
     });
+  });
+
+  // Coordinator defect class 2: the extension commits with its audit row, or not at all.
+  it('does not extend the license when the renewal audit row cannot be written', async () => {
+    const { service, advance } = await setup();
+    const r = await service.directoryCheck(ME, body);
+    await service.submit(ME, r.requestId);
+    advance(24 * DAY);
+    const before = await db.knex('license_assignments').where({ user_email: ME }).first();
+    await failAuditOf(db.knex, 'license.renew');
+    await expect(service.renew(ME, {})).rejects.toThrow(/audit unavailable/);
+    const after = await db.knex('license_assignments').where({ user_email: ME }).first();
+    expect(after.expires_at).toEqual(before.expires_at);
   });
 
   it('a rejected request shows REJECTED with the history; a new request is possible', async () => {

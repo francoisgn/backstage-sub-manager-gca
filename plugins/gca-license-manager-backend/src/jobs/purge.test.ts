@@ -13,6 +13,7 @@ import { ProcurementError } from '../procurement/client';
 import { SimulatedProcurement } from '../procurement/simulator';
 import { createGroupsCredentials } from '../service/credentials';
 import { LicenseRemoval } from '../service/removal';
+import { failAuditOf } from '../__testUtils__/auditFailure';
 import { createPurgeJob } from './purge';
 
 const now = new Date('2030-03-10T09:00:00Z');
@@ -164,6 +165,17 @@ describeWithDatabase('purge job (PostgreSQL 16 + simulator)', () => {
     });
     expect(s.freed).not.toHaveBeenCalled();
     expect(await s.job(ctx)).toEqual({ expired: 0, unused: 1, failed: 0 });
+  });
+
+  // Coordinator defect class 2: the end of an assignment commits with its audit row, or not at all.
+  it('does not end the assignment when its audit row cannot be written', async () => {
+    const s = await setup();
+    await s.grant('lazy.idle@example.com', 8, 30);
+    await failAuditOf(db.knex, 'license.remove');
+    await expect(s.job(ctx)).rejects.toThrow(/audit unavailable/);
+    expect(await s.active('lazy.idle@example.com')).toMatchObject({
+      ended_at: null,
+    });
   });
 
   it('removes nothing in shadow mode and reports what it skipped', async () => {

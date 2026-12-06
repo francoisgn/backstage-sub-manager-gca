@@ -35,8 +35,10 @@ import {
 } from './service/notifier';
 import { LicenseRemoval } from './service/removal';
 import { RequestService } from './service/requests';
+import { AUDIT_TABLE } from './service/writes';
 
-export const AUDIT_TABLE = 'gca_audit_log';
+export { AUDIT_TABLE };
+
 export const SIMULATOR_ACTOR = 'system:simulator';
 
 export interface GcaServices {

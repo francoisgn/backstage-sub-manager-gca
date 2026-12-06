@@ -14,7 +14,7 @@ import {
 } from '@belayline/backstage-plugin-gcp-core-node';
 import { Knex } from 'knex';
 import type { CallOrigin, ProcurementClient } from '../procurement/client';
-import { guardedShadowWrite } from './writes';
+import { auditIn, guardedShadowWrite } from './writes';
 
 // oracle: internal/service/admin.go:21
 export const UNASSIGN_CHUNK = 100;
@@ -98,23 +98,27 @@ export class LicenseRemoval {
     }
     if (result.removed.length > 0) {
       const endedAt = this.now();
-      await knex('license_assignments')
-        .whereIn(
-          'id',
-          result.removed.map(l => l.id),
-        )
-        .whereNull('ended_at')
-        .update({ ended_at: endedAt, end_reason: reason, ended_by: actor });
-      for (const l of result.removed) {
-        await audit.append({
-          actor,
-          action: 'license.remove',
-          target: l.userEmail,
-          reason,
-          dryRun: false,
-          details: { assignmentId: l.id, subscription: l.subscriptionId },
-        });
-      }
+      // The end of the assignments and their audit rows commit together (defect class 2).
+      await knex.transaction(async trx => {
+        await trx('license_assignments')
+          .whereIn(
+            'id',
+            result.removed.map(l => l.id),
+          )
+          .whereNull('ended_at')
+          .update({ ended_at: endedAt, end_reason: reason, ended_by: actor });
+        const trxAudit = auditIn(trx);
+        for (const l of result.removed) {
+          await trxAudit.append({
+            actor,
+            action: 'license.remove',
+            target: l.userEmail,
+            reason,
+            dryRun: false,
+            details: { assignmentId: l.id, subscription: l.subscriptionId },
+          });
+        }
+      });
     }
     return result;
   }
