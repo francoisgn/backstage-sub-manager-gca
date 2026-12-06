@@ -99,8 +99,9 @@ same commit. The backend needs PostgreSQL (it refuses SQLite at start) and runs 
 
 ## Phase 6. Leave shadow mode
 
-**Do**, only on the operator's written decision: stop the previous tool's writes, set `shadowMode: false`, watch the
-next `purge` summary, the open deviations and the buffer.
+**Do**, only on the operator's written decision: stop the previous tool's writes, set `shadowMode: false` (an absent key
+keeps shadow mode on; a value other than `true` / `false`, also as a string, stops the start), watch the next `purge`
+summary, the open deviations and the buffer.
 
 ## Phase 7. Report upstream
 

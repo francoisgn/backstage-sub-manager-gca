@@ -62,21 +62,41 @@ const regex = z.string().refine(
   },
   { message: 'not a valid regular expression' },
 );
-const days = z.number().int().nonnegative();
+/**
+ * Backstage substitutes `${ENV_VAR}` as a string: a boolean accepts `true` / `false` (any case, trimmed) and a
+ * number a decimal string. Anything else is an issue; a malformed boolean is fatal (review LOT-001 finding 1: a
+ * switch such as `shadowMode` must never fall back silently).
+ */
+const bool = () =>
+  z.preprocess(v => {
+    if (typeof v !== 'string') return v;
+    const t = v.trim().toLowerCase();
+    if (t === 'true') return true;
+    if (t === 'false') return false;
+    return v;
+  }, z.boolean());
+const num = () =>
+  z.preprocess(
+    v =>
+      typeof v === 'string' && /^\s*-?\d+(\.\d+)?\s*$/.test(v) ? Number(v) : v,
+    z.number(),
+  );
+const days = num().pipe(z.number().int().nonnegative());
+const posInt = () => num().pipe(z.number().int().positive());
 
 const durationSchema = z.object({
   code: z.string().min(1),
   label: z.string().min(1),
-  days: z.number().int().positive(),
+  days: posInt(),
 });
 const questionSchema = z.object({
   id: z.string().min(1),
   label: z.string().min(1),
   type: z.enum(['select', 'text', 'textarea']),
-  required: z.boolean().default(false),
+  required: bool().default(false),
   options: z.array(z.string()).optional(),
-  minLength: z.number().int().nonnegative().optional(),
-  maxLength: z.number().int().positive().optional(),
+  minLength: days.optional(),
+  maxLength: posInt().optional(),
 });
 
 /** Every key with its default (absent key = default; backward compatible). */
@@ -94,7 +114,7 @@ export type GcaJobName = (typeof GCA_JOB_NAMES)[number];
 // A crontab line of 5 fields (6 with seconds), as the Backstage scheduler takes it.
 const jobSchema = z
   .object({
-    enabled: z.boolean().default(true),
+    enabled: bool().default(true),
     cron: z
       .string()
       .regex(/^\S+(\s+\S+){4,5}$/, 'not a cron expression of 5 or 6 fields')
@@ -103,7 +123,7 @@ const jobSchema = z
   .prefault({});
 
 const schema = z.object({
-  shadowMode: z.boolean().default(false),
+  shadowMode: bool().default(true),
   gcp: z
     .object({
       mode: z.enum(['live', 'simulated']).default('simulated'),
@@ -112,7 +132,7 @@ const schema = z.object({
       offerServices: z.array(z.string().min(1)).default([]),
       orderMatchPattern: regex.default('gemini.*code.*assist'),
       orderIds: z.array(z.string().min(1)).default([]),
-      unitPricePerSeatMonthly: z.number().nonnegative().default(0),
+      unitPricePerSeatMonthly: num().pipe(z.number().nonnegative()).default(0),
       currency: z.string().default('USD'),
     })
     .prefault({}),
@@ -130,11 +150,11 @@ const schema = z.object({
         ]),
       defaultDuration: z.string().default('3M'),
       renewalWindowDays: days.default(30),
-      unusedDays: z.number().int().positive().default(7),
+      unusedDays: posInt().default(7),
       idleWarningDays: days.default(5),
       expiryReminderDays: z.array(days).default([30, 7]),
       escalationTimeoutDays: days.default(15),
-      bufferMaxAttempts: z.number().int().positive().default(30),
+      bufferMaxAttempts: posInt().default(30),
       accounts: z
         .object({ externalEmailSuffix: z.string().default('') })
         .prefault({}),
@@ -144,15 +164,15 @@ const schema = z.object({
           codePattern: regex.optional(),
           allowedAccountStatuses: z.array(z.string()).default(['ACTIVE']),
           allowedBusinessUnits: z.array(z.string()).default([]),
-          requireTrainingAttestation: z.boolean().default(false),
+          requireTrainingAttestation: bool().default(false),
         })
         .prefault({}),
       directoryRecheck: z
         .object({
-          enabled: z.boolean().default(true),
-          maxPerRun: z.number().int().positive().default(2000),
-          concurrency: z.number().int().positive().default(4),
-          autoRevokeLeavers: z.boolean().default(false),
+          enabled: bool().default(true),
+          maxPerRun: posInt().default(2000),
+          concurrency: posInt().default(4),
+          autoRevokeLeavers: bool().default(false),
         })
         .prefault({}),
       questions: z.array(questionSchema).default([]),
@@ -168,9 +188,9 @@ const schema = z.object({
     .prefault({}),
   retention: z
     .object({
-      apiCallsDays: z.number().int().positive().default(10),
-      jobRunsDays: z.number().int().positive().default(30),
-      notificationsDays: z.number().int().positive().default(90),
+      apiCallsDays: posInt().default(10),
+      jobRunsDays: posInt().default(30),
+      notificationsDays: posInt().default(90),
     })
     .prefault({}),
   links: z
@@ -221,6 +241,7 @@ export function readGcaConfig(
   const input: unknown =
     raw === undefined || raw === null ? {} : structuredClone(raw);
   const issues: ConfigIssue[] = [];
+  let malformedBoolean = false;
   let parsed = schema.safeParse(input);
   for (let round = 0; !parsed.success && round < 50; round++) {
     let progressed = false;
@@ -231,6 +252,11 @@ export function readGcaConfig(
       const key = [ROOT, ...path.map(String)].join('.');
       if (!issues.some(i => i.path === key))
         issues.push({ path: key, message: issue.message });
+      if (
+        issue.code === 'invalid_type' &&
+        (issue as { expected?: string }).expected === 'boolean'
+      )
+        malformedBoolean = true;
       progressed =
         path.length > 0 ? drop(input, path) || progressed : progressed;
     }
@@ -238,7 +264,7 @@ export function readGcaConfig(
     parsed = schema.safeParse(input);
   }
   const config = parsed.success ? parsed.data : schema.parse({});
-  let fatal = !parsed.success;
+  let fatal = !parsed.success || malformedBoolean;
 
   if (
     !config.policy.durations.some(d => d.code === config.policy.defaultDuration)

@@ -18,7 +18,7 @@ The Consumer Procurement reference also contradicts two statements of the spec (
 | Topic | Spec | Implemented | Reason |
 |---|---|---|---|
 | REST prefix | `/api/gca-license-manager/...` | `/api/gca-license-manager/v1/...`, `GET /v1/health` public | SUITE.md §5 |
-| Shadow mode key and default | `gcaLicenseManager.gcp.readOnlyShadow: false` | `gcaLicenseManager.shadowMode`, `true` in the example configuration, absent = `false` | SUITE.md §5 |
+| Shadow mode key and default | `gcaLicenseManager.gcp.readOnlyShadow: false` | `gcaLicenseManager.shadowMode`, `true` in the example configuration, absent = `true` (fail safe); only `true`/`false` (also as strings), anything else is fatal | SUITE.md §5 |
 | Packages | three + optional BigQuery module | four (`-node` added for extension points) + BigQuery module in LOT-004 | SUITE.md §2, ADR 0001 |
 | Directory, groups, notifications providers | plugin extension points with built-in `catalog` / `http` / `simulated`, `cloud-identity-groups`, `smtp` / `log` | the built-ins come from `gcp-core-node`; the plugin's extension points accept an override | SUITE.md §4 |
 | Audit table | `audit_log (id, actor, action, target_user, reason, ticket_ref, details_json, created_at)` | `gca_audit_log (id, occurred_at, actor, action, target, reason, ticket_ref, dry_run, details_json)` | SUITE.md §5 |

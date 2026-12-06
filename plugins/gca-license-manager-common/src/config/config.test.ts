@@ -52,10 +52,10 @@ describe('validateLink', () => {
 });
 
 describe('readGcaConfig', () => {
-  it('applies the defaults of an absent block: shadow mode off, simulated modes, empty links', () => {
+  it('applies the defaults of an absent block: shadow mode on, simulated modes, empty links', () => {
     const { config, issues } = readGcaConfig(undefined, { production: false });
     expect(issues).toEqual([]);
-    expect(config.shadowMode).toBe(false);
+    expect(config.shadowMode).toBe(true);
     expect(config.gcp).toMatchObject({
       mode: 'simulated',
       offerServices: [],
@@ -167,5 +167,79 @@ describe('readGcaConfig', () => {
     );
     expect(z.config.retention.jobRunsDays).toBe(30);
     expect(z.issues[0].path).toBe('gcaLicenseManager.retention.jobRunsDays');
+  });
+});
+
+// Review LOT-001 finding 1: a boolean written as a string (what `${ENV_VAR}` gives) must never fail open.
+describe('readGcaConfig booleans and numbers from environment strings', () => {
+  it.each([
+    ['true', true],
+    ['false', false],
+    [' TRUE ', true],
+    [false, false],
+  ])('reads shadowMode %p as %p', (raw, want) => {
+    const r = readGcaConfig({ shadowMode: raw }, { production: true });
+    expect(r.fatal).toBe(false);
+    expect(r.config.shadowMode).toBe(want);
+  });
+
+  it.each(['yes', '1', 1, 0, '', 'on'])(
+    'refuses shadowMode %p: fatal, and shadow mode stays on',
+    raw => {
+      const r = readGcaConfig({ shadowMode: raw }, { production: false });
+      expect(r.fatal).toBe(true);
+      expect(r.issues.map(i => i.path)).toContain(
+        'gcaLicenseManager.shadowMode',
+      );
+      expect(r.config.shadowMode).toBe(true);
+    },
+  );
+
+  it('makes any malformed boolean fatal (no silent default for a switch)', () => {
+    for (const raw of [
+      { policy: { directoryRecheck: { autoRevokeLeavers: 'yes' } } },
+      { policy: { eligibility: { requireTrainingAttestation: 1 } } },
+      { jobs: { purge: { enabled: 'nope' } } },
+    ]) {
+      expect(readGcaConfig(raw, { production: false }).fatal).toBe(true);
+    }
+  });
+
+  it('reads the strings true/false for every boolean key', () => {
+    const r = readGcaConfig(
+      {
+        policy: {
+          directoryRecheck: { autoRevokeLeavers: 'true', enabled: 'false' },
+          eligibility: { requireTrainingAttestation: 'true' },
+        },
+        jobs: { purge: { enabled: 'false' } },
+      },
+      { production: false },
+    );
+    expect(r.issues).toEqual([]);
+    expect(r.config.policy.directoryRecheck).toMatchObject({
+      autoRevokeLeavers: true,
+      enabled: false,
+    });
+    expect(r.config.policy.eligibility.requireTrainingAttestation).toBe(true);
+    expect(r.config.jobs.purge.enabled).toBe(false);
+  });
+
+  it('reads numbers written as decimal strings and refuses the rest', () => {
+    const r = readGcaConfig(
+      { policy: { unusedDays: '14', expiryReminderDays: ['30', 7] } },
+      { production: false },
+    );
+    expect(r.issues).toEqual([]);
+    expect(r.config.policy.unusedDays).toBe(14);
+    expect(r.config.policy.expiryReminderDays).toEqual([30, 7]);
+    const bad = readGcaConfig(
+      { policy: { unusedDays: '14 days' } },
+      { production: false },
+    );
+    expect(bad.issues.map(i => i.path)).toContain(
+      'gcaLicenseManager.policy.unusedDays',
+    );
+    expect(bad.config.policy.unusedDays).toBe(7);
   });
 });

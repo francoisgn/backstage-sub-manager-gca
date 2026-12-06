@@ -7,7 +7,7 @@ export interface Config {
   gcaLicenseManager?: {
     /**
      * Shadow mode (SUITE.md §5): every external write (license assign / unassign, group add / remove, e-mail) is
-     * logged and audited as `shadow_skip` instead of being sent. Absent = false; `true` in the example.
+     * logged and audited as `shadow_skip` instead of being sent. Absent = true (fail safe); `true` or `false` only (also as strings), anything else stops the start.
      * @visibility backend
      */
     shadowMode?: boolean;
