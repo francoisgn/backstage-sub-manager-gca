@@ -508,49 +508,52 @@ function Frame(props: { status: MeStatus; now: Date; act: Act; api: Actions }) {
             </p>
           ) : null}
           {s.lastFailure ? <p>{s.lastFailure}</p> : null}
-          {s.request?.status === 'DRAFT' &&
-          isValidated(s.request, props.now) ? (
-            <>
-              <p>The directory validated your request: you can submit it.</p>
-              <button
-                type="button"
-                onClick={() => act(() => api.submit(s.request!.id))}
-              >
-                Submit my request
-              </button>{' '}
-              <button
-                type="button"
-                onClick={() => act(() => api.withdraw(s.request!.id))}
-              >
-                Withdraw
-              </button>
-            </>
-          ) : s.request?.status === 'DRAFT' ? (
-            <>
-              {/* Review LOT-002 finding 2: not validated (directory unavailable) or too old: check again. */}
-              <p>
-                {s.request.dirOutcome === 'OK'
-                  ? 'The directory validation has expired: please check your eligibility again.'
-                  : s.request.dirReason ??
-                    'Your eligibility has not been checked yet.'}
-              </p>
-              <RequestWizard status={s} act={act} api={api} from={s.request} />
-              <button
-                type="button"
-                onClick={() => act(() => api.withdraw(s.request!.id))}
-              >
-                Withdraw
-              </button>
-            </>
-          ) : (
-            <RequestWizard status={s} act={act} api={api} />
-          )}
+          <DraftOrWizard status={s} now={props.now} act={act} api={api} />
         </section>
       );
   }
 }
 
 type Actions = Omit<GcaLicenseManagerApi, 'getStatus'>;
+
+/** New request: Submit for a draft validated and still valid, else the check again from the draft, else the wizard. */
+function DraftOrWizard(props: {
+  status: MeStatus;
+  now: Date;
+  act: Act;
+  api: Actions;
+}) {
+  const { status: s, act, api } = props;
+  const draft = s.request?.status === 'DRAFT' ? s.request : undefined;
+  if (!draft) return <RequestWizard status={s} act={act} api={api} />;
+  const withdraw = (
+    <button type="button" onClick={() => act(() => api.withdraw(draft.id))}>
+      Withdraw
+    </button>
+  );
+  if (isValidated(draft, props.now))
+    return (
+      <>
+        <p>The directory validated your request: you can submit it.</p>
+        <button type="button" onClick={() => act(() => api.submit(draft.id))}>
+          Submit my request
+        </button>{' '}
+        {withdraw}
+      </>
+    );
+  // Review LOT-002 finding 2: not validated (directory unavailable) or too old: check again from the draft.
+  return (
+    <>
+      <p>
+        {draft.dirOutcome === 'OK'
+          ? 'The directory validation has expired: please check your eligibility again.'
+          : draft.dirReason ?? 'Your eligibility has not been checked yet.'}
+      </p>
+      <RequestWizard status={s} act={act} api={api} from={draft} />
+      {withdraw}
+    </>
+  );
+}
 
 /** A draft can be submitted only while the directory validation the backend reports is still valid. */
 function isValidated(r: NonNullable<MeStatus['request']>, now: Date): boolean {

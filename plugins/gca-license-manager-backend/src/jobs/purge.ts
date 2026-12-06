@@ -239,13 +239,14 @@ export function createPurgeJob(opts: {
         [...due.EXPIRED, ...due.UNUSED].map(l => l.userEmail),
       );
       for (const reason of ['EXPIRED', 'UNUSED'] as const) {
-        const event = REMOVAL_EVENTS[reason];
-        due[reason] = due[reason].filter(l => {
-          const last = reported.get(`${event} ${l.userEmail}`);
-          const already = last !== undefined && last >= assignedAt.get(l.id)!;
-          if (already) shadowSkipped++;
-          return !already;
-        });
+        const toReport: RemovableLicense[] = [];
+        for (const l of due[reason]) {
+          const last = reported.get(`${REMOVAL_EVENTS[reason]} ${l.userEmail}`);
+          if (last !== undefined && last >= assignedAt.get(l.id)!)
+            shadowSkipped++;
+          else toReport.push(l);
+        }
+        due[reason] = toReport;
       }
     }
     const removed = { EXPIRED: 0, UNUSED: 0 };
