@@ -1,6 +1,6 @@
 # 0005 — Alignment of the specification with the suite contract
 
-**Status:** Proposed — 2026-12-06 (awaiting operator decision, see `docs/DECISIONS.md` › `spec.suite-alignment`)
+**Status:** Accepted — 2026-12-06 (operator, session of 2026-12-06; `docs/DECISIONS.md` › `spec.suite-alignment`, #38)
 
 ## Context
 
