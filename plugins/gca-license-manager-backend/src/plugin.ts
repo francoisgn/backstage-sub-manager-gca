@@ -19,24 +19,18 @@ import {
 } from '@belayline/backstage-plugin-gca-license-manager-node';
 import { catalogServiceRef } from '@backstage/plugin-catalog-node';
 import {
-  createDatabaseAuditLog,
   createUserIdentityResolver,
   gcpCoreServiceRef,
 } from '@belayline/backstage-plugin-gcp-core-node';
 import Router from 'express-promise-router';
 import { applyMigrations } from './database/migrations';
 import { GcaExtensions } from './extensions';
-import { createHousekeepingJob } from './jobs/housekeeping';
-import { createBufferRetryJob } from './jobs/bufferRetry';
-import { createDirectoryRecheckJob } from './jobs/directoryRecheck';
-import { createPurgeJob } from './jobs/purge';
-import { createQueueJob } from './jobs/queue';
-import { createSubscriptionRefreshJob } from './jobs/subscriptionRefresh';
 import { createJobsRouter } from './jobs/router';
+import { registerGcaJobs } from './jobs/registry';
 import { JobRunner } from './jobs/runner';
 import { scheduleJobs } from './jobs/schedule';
 import { createMeRouter } from './service/meRouter';
-import { AUDIT_TABLE, createGcaServices, seedSimulation } from './wiring';
+import { createGcaServices, seedSimulation } from './wiring';
 
 /**
  * Backend plugin of the GCA license manager (New Backend System, ADR 0001).
@@ -162,83 +156,14 @@ export const gcaLicenseManagerPlugin = createBackendPlugin({
         });
         // Each run is locked and recorded in job_runs.
         const runner = new JobRunner({ knex, logger });
-        runner.register(
-          'housekeeping',
-          createHousekeepingJob({ knex, retention: settings.config.retention }),
-        );
-        // A freed seat or a buffered request that moved on: the waiting list is served now, not at the next run.
-        const kickQueue = (by: string) => () => {
-          runner
-            .run('queue', { trigger: 'MANUAL', actor: `system:${by}` })
-            .catch(e => logger.warn(`queue run after ${by}: ${String(e)}`));
-        };
-        runner.register(
-          'queue',
-          createQueueJob({
-            knex,
-            fulfilment: services.fulfilment,
-            requests: services.requests,
-            shadowMode: settings.config.shadowMode,
-          }),
-        );
-        runner.register(
-          'buffer-retry',
-          createBufferRetryJob({
-            knex,
-            fulfilment: services.fulfilment,
-            requests: services.requests,
-            logger,
-            shadowMode: settings.config.shadowMode,
-            onProgress: kickQueue('buffer-retry'),
-          }),
-        );
-        runner.register(
-          'purge',
-          createPurgeJob({
-            knex,
-            procurement: services.procurement,
-            removal: services.removal,
-            unusedDays: settings.config.policy.unusedDays,
-            reclaimMaxShare: settings.config.policy.reclaimMaxShare,
-            shadowMode: settings.config.shadowMode,
-            usageProvider: extensions.usage,
-            onSeatsFreed: kickQueue('purge'),
-            notices: {
-              notifier: services.notifier,
-              idleWarningDays: settings.config.policy.idleWarningDays,
-              expiryReminderDays: settings.config.policy.expiryReminderDays,
-            },
-          }),
-        );
-        runner.register(
-          'subscription-refresh',
-          createSubscriptionRefreshJob({
-            knex,
-            procurement: services.procurement,
-            credentials: services.credentials,
-            notifier: services.notifier,
-            audit: createDatabaseAuditLog({ knex, table: AUDIT_TABLE }),
-            logger,
-            detection: () => settings.config.gcp,
-            shadowMode: settings.config.shadowMode,
-            maxCredentialChanges:
-              settings.config.credentials.reconcileMaxChangesPerRun,
-            onRefreshed: kickQueue('subscription-refresh'),
-          }),
-        );
-        runner.register(
-          'directory-recheck',
-          createDirectoryRecheckJob({
-            knex,
-            directory: services.directory,
-            decide: (email, account) =>
-              services.requests.recheckEligibility(email, account),
-            settings: settings.config.policy.directoryRecheck,
-            allowedStatuses:
-              settings.config.policy.eligibility.allowedAccountStatuses,
-            timeoutMs: settings.config.directory.timeoutMs,
-          }),
-        );
+        registerGcaJobs({
+          runner,
+          knex,
+          config: settings.config,
+          services,
+          extensions,
+          logger,
+        });
         await scheduleJobs({ scheduler, runner, jobs: settings.config.jobs });
         router.use(createJobsRouter({ runner, httpAuth, permissions }));
         router.use(
