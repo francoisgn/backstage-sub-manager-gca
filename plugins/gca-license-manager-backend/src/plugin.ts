@@ -20,6 +20,9 @@ import {
 import Router from 'express-promise-router';
 import { applyMigrations } from './database/migrations';
 import { GcaExtensions } from './extensions';
+import { createJobsRouter } from './jobs/router';
+import { JobRunner } from './jobs/runner';
+import { scheduleJobs } from './jobs/schedule';
 
 /**
  * Backend plugin of the GCA license manager (New Backend System, ADR 0001).
@@ -65,6 +68,9 @@ export const gcaLicenseManagerPlugin = createBackendPlugin({
         permissionsRegistry: coreServices.permissionsRegistry,
         config: coreServices.rootConfig,
         database: coreServices.database,
+        scheduler: coreServices.scheduler,
+        httpAuth: coreServices.httpAuth,
+        permissions: coreServices.permissions,
       },
       async init({
         httpRouter,
@@ -72,6 +78,9 @@ export const gcaLicenseManagerPlugin = createBackendPlugin({
         permissionsRegistry,
         config,
         database,
+        scheduler,
+        httpAuth,
+        permissions,
       }) {
         const settings = readGcaConfig(
           config.getOptional(GCA_LICENSE_MANAGER_CONFIG_ROOT),
@@ -90,8 +99,8 @@ export const gcaLicenseManagerPlugin = createBackendPlugin({
               .join(', ')}`,
           );
         }
+        const knex = await database.getClient();
         if (!database.migrations?.skip) {
-          const knex = await database.getClient();
           // SUITE.md §3: PostgreSQL 16; SQLite is never a target (partial indexes, triggers, TIMESTAMPTZ).
           if (knex.client.dialect !== 'postgresql') {
             throw new Error(
@@ -119,6 +128,10 @@ export const gcaLicenseManagerPlugin = createBackendPlugin({
         router.get('/v1/health', (_req, res) => {
           res.json({ status: 'ok' });
         });
+        // The jobs register here as their issues land (LOT-002); each run is locked and recorded in job_runs.
+        const runner = new JobRunner({ knex, logger });
+        await scheduleJobs({ scheduler, runner, jobs: settings.config.jobs });
+        router.use(createJobsRouter({ runner, httpAuth, permissions }));
         httpRouter.use(router);
         httpRouter.addAuthPolicy({
           path: '/v1/health',

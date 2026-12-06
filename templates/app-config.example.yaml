@@ -107,6 +107,15 @@ gcaLicenseManager:
       removedSubscription: true
       licenseReserved: true
 
+  # Scheduled jobs (spec §7.4): each runs on its built-in schedule (buffer-retry and queue every 7 min, offset;
+  # subscription-refresh every 3 h; purge hourly; directory-recheck 02:00; housekeeping 03:30) under its own lock,
+  # and every run is recorded in job_runs. `cron` (5 or 6 fields) replaces a schedule; `enabled: false` stops it.
+  jobs:
+    purge:
+      enabled: true
+    # housekeeping:
+    #   cron: '30 3 * * *'
+
   # Links shown in the UI and in e-mails: absolute https URLs; an empty link is hidden. Placeholder domains
   # (example.com/.org/.net) are refused at start in production (SUITE.md §5).
   links:

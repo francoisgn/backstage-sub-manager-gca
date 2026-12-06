@@ -1,4 +1,8 @@
-import { mockServices, startTestBackend } from '@backstage/backend-test-utils';
+import {
+  mockCredentials,
+  mockServices,
+  startTestBackend,
+} from '@backstage/backend-test-utils';
 import request from 'supertest';
 import { gcaLicenseManagerPlugin } from './plugin';
 import { noDatabase } from './__testUtils__/testFeatures';
@@ -13,6 +17,21 @@ describe('gcaLicenseManagerPlugin', () => {
 
     expect(res.status).toBe(200);
     expect(res.body).toEqual({ status: 'ok' });
+  });
+
+  it('mounts Run now behind authentication', async () => {
+    const { server } = await startTestBackend({
+      features: [gcaLicenseManagerPlugin, noDatabase()],
+    });
+    const anonymous = await request(server)
+      .post('/api/gca-license-manager/v1/admin/jobs/nope/run')
+      .set('authorization', mockCredentials.none.header());
+    expect(anonymous.status).toBe(401);
+    const admin = await request(server)
+      .post('/api/gca-license-manager/v1/admin/jobs/nope/run')
+      .set('authorization', mockCredentials.user.header());
+    expect(admin.status).toBe(404);
+    expect(admin.body.error.code).toBe('NOT_FOUND');
   });
 });
 

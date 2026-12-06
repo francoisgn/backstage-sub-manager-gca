@@ -1,0 +1,89 @@
+import {
+  mockCredentials,
+  mockErrorHandler,
+  mockServices,
+} from '@backstage/backend-test-utils';
+import { AuthorizeResult } from '@backstage/plugin-permission-common';
+import express from 'express';
+import request from 'supertest';
+import { createJobsRouter } from './router';
+import type { JobRunner } from './runner';
+
+function app(result: AuthorizeResult.ALLOW | AuthorizeResult.DENY) {
+  const runner = {
+    has: (n: string) => n === 'purge',
+    run: jest.fn(async (job: string) => ({
+      job,
+      runId: 4,
+      status: 'OK',
+      summary: { expired: 0 },
+    })),
+  };
+  const permissions = mockServices.permissions.mock({
+    authorize: jest.fn(async reqs => reqs.map(() => ({ result }))),
+  });
+  const router = createJobsRouter({
+    runner: runner as unknown as JobRunner,
+    httpAuth: mockServices.httpAuth({
+      defaultCredentials: mockCredentials.user('user:default/jane'),
+    }),
+    permissions,
+  });
+  const a = express().use(express.json()).use(router).use(mockErrorHandler());
+  return { a, runner, permissions };
+}
+
+describe('POST /v1/admin/jobs/:name/run', () => {
+  it('runs the job now for a super admin and returns the run', async () => {
+    const { a, runner, permissions } = app(AuthorizeResult.ALLOW);
+    const res = await request(a).post('/v1/admin/jobs/purge/run');
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({
+      job: 'purge',
+      runId: 4,
+      status: 'OK',
+      summary: { expired: 0 },
+    });
+    expect(runner.run).toHaveBeenCalledWith('purge', {
+      trigger: 'MANUAL',
+      actor: 'user:default/jane',
+    });
+    expect(permissions.authorize).toHaveBeenCalledWith(
+      [
+        {
+          permission: expect.objectContaining({
+            name: 'gca.superadmin.jobs.trigger',
+          }),
+        },
+      ],
+      expect.anything(),
+    );
+  });
+
+  it('refuses a caller without gca.superadmin.jobs.trigger', async () => {
+    const { a, runner } = app(AuthorizeResult.DENY);
+    const res = await request(a).post('/v1/admin/jobs/purge/run');
+    expect(res.status).toBe(403);
+    expect(res.body.error.code).toBe('FORBIDDEN');
+    expect(runner.run).not.toHaveBeenCalled();
+  });
+
+  it('answers 404 for an unknown job', async () => {
+    const { a } = app(AuthorizeResult.ALLOW);
+    const res = await request(a).post('/v1/admin/jobs/nope/run');
+    expect(res.status).toBe(404);
+    expect(res.body.error.code).toBe('NOT_FOUND');
+  });
+
+  it('answers 409 when the job is already running', async () => {
+    const { a, runner } = app(AuthorizeResult.ALLOW);
+    runner.run.mockResolvedValueOnce({
+      job: 'purge',
+      runId: 5,
+      status: 'SKIPPED_LOCKED',
+    } as never);
+    const res = await request(a).post('/v1/admin/jobs/purge/run');
+    expect(res.status).toBe(409);
+    expect(res.body).toMatchObject({ status: 'SKIPPED_LOCKED', runId: 5 });
+  });
+});

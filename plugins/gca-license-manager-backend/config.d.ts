@@ -56,6 +56,19 @@ export interface Config {
         maxLength?: number;
       }>;
     };
+    /**
+     * Scheduled jobs (spec §7.4). Each job is enabled by default on its built-in schedule; `cron` (5 or 6 fields)
+     * replaces that schedule.
+     */
+    jobs?: {
+      [name in
+        | 'buffer-retry'
+        | 'queue'
+        | 'subscription-refresh'
+        | 'purge'
+        | 'directory-recheck'
+        | 'housekeeping']?: { enabled?: boolean; cron?: string };
+    };
     /** Absolute https URLs; empty = hidden. @visibility backend */
     links?: {
       userGuide?: string;

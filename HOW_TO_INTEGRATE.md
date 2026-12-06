@@ -63,7 +63,9 @@ Read only. Record a source for each fact (file, command output, or "told by the 
 **Do**: copy the `gcaLicenseManager` block of [`templates/app-config.example.yaml`](templates/app-config.example.yaml)
 into the adopter's `app-config.yaml` (or a production overlay), keep `shadowMode: true`, set `gcp.mode: live`, the
 billing account from an environment variable, the directory and credentials modes, the links (absolute `https`, empty
-= hidden; placeholder domains refuse to start in production). Every key is commented in the template.
+= hidden; placeholder domains refuse to start in production), and the `jobs` schedules only where the built-in ones
+do not suit (every job runs once at a time across replicas; *Run now* needs `gca.superadmin.jobs.trigger`). Every key
+is commented in the template.
 
 **Stop and ask the operator if**: an eligibility rule, a duration list or a link is not known.
 
