@@ -203,6 +203,11 @@ export const gcaLicenseManagerPlugin = createBackendPlugin({
             shadowMode: settings.config.shadowMode,
             usageProvider: extensions.usage,
             onSeatsFreed: kickQueue('purge'),
+            notices: {
+              notifier: services.notifier,
+              idleWarningDays: settings.config.policy.idleWarningDays,
+              expiryReminderDays: settings.config.policy.expiryReminderDays,
+            },
           }),
         );
         runner.register(

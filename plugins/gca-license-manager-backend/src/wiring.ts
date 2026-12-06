@@ -180,6 +180,7 @@ export function createGcaServices(opts: {
     shadowMode: config.shadowMode,
     events: config.notifications.events,
     links: { userGuide: config.links.userGuide },
+    now: opts.now,
   });
   let directory = extensions.directory;
   if (!directory)

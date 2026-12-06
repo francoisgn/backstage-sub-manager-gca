@@ -71,6 +71,8 @@ export class Notifier {
       shadowMode: boolean;
       events: Record<GcaEvent, boolean>;
       links: { userGuide: string };
+      /** Clock of the journal rows (the purge reads them back to send each reminder once). */
+      now?: () => Date;
     },
   ) {}
 
@@ -99,6 +101,7 @@ export class Notifier {
     }
     try {
       await knex('notifications').insert({
+        ...(this.options.now ? { created_at: this.options.now() } : {}),
         event_type: event,
         recipient: vars.email,
         subject,

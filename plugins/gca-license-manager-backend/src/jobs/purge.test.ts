@@ -14,6 +14,11 @@ import { SimulatedProcurement } from '../procurement/simulator';
 import { createGroupsCredentials } from '../service/credentials';
 import { LicenseRemoval } from '../service/removal';
 import { failAuditOf } from '../__testUtils__/auditFailure';
+import {
+  GCA_EVENTS,
+  GcaEvent,
+} from '@belayline/backstage-plugin-gca-license-manager-common';
+import { Notifier } from '../service/notifier';
 import { createPurgeJob } from './purge';
 
 const now = new Date('2030-03-10T09:00:00Z');
@@ -37,11 +42,19 @@ describeWithDatabase('purge job (PostgreSQL 16 + simulator)', () => {
     await db.drop();
   });
 
-  async function setup(opts: { shadowMode?: boolean; current?: boolean } = {}) {
+  async function setup(
+    opts: {
+      shadowMode?: boolean;
+      current?: boolean;
+      notices?: boolean;
+      clock?: () => Date;
+    } = {},
+  ) {
+    const clock = opts.clock ?? (() => now);
     const procurement = new SimulatedProcurement({
       billingAccountId: 'AAAAAA-BBBBBB-CCCCCC',
       seats: 5,
-      now: () => now,
+      now: clock,
     });
     const [order] = await procurement.listOrders('JOB');
     if (opts.current !== false) {
@@ -64,15 +77,42 @@ describeWithDatabase('purge job (PostgreSQL 16 + simulator)', () => {
       now: () => now,
     });
     const freed = jest.fn();
+    const send = jest.fn(async () => undefined);
+    const notifier = new Notifier({
+      knex: db.knex,
+      send,
+      logger: mockServices.logger.mock(),
+      shadowMode: opts.shadowMode ?? false,
+      events: Object.fromEntries(GCA_EVENTS.map(e => [e, true])) as Record<
+        GcaEvent,
+        boolean
+      >,
+      links: { userGuide: '' },
+      now: clock,
+    });
     const job = createPurgeJob({
       knex: db.knex,
       procurement,
       removal,
       unusedDays: 7,
       shadowMode: opts.shadowMode ?? false,
-      now: () => now,
+      now: clock,
       onSeatsFreed: freed,
+      ...(opts.notices
+        ? {
+            notices: {
+              notifier,
+              idleWarningDays: 5,
+              expiryReminderDays: [30, 7],
+            },
+          }
+        : {}),
     });
+    const journal = async () =>
+      db
+        .knex('notifications')
+        .orderBy('id')
+        .select('event_type', 'recipient', 'status', 'body_text');
     /** A license granted `days` ago for `durationDays`, in Google and in the database. */
     const grant = async (
       email: string,
@@ -102,7 +142,17 @@ describeWithDatabase('purge job (PostgreSQL 16 + simulator)', () => {
       (await procurement.enumerateLicensedUsers(order.name, 'JOB')).map(
         u => u.email,
       );
-    return { job, grant, active, licensed, freed, groups, procurement };
+    return {
+      job,
+      grant,
+      active,
+      licensed,
+      freed,
+      groups,
+      procurement,
+      journal,
+      send,
+    };
   }
 
   it('removes the expired and the unused licenses, keeps the used one (TestPurge)', async () => {
@@ -221,5 +271,84 @@ describeWithDatabase('purge job (PostgreSQL 16 + simulator)', () => {
   it('does nothing before the first subscription refresh', async () => {
     const s = await setup({ current: false });
     expect(await s.job(ctx)).toEqual({ skipped: 'no current subscription' });
+  });
+
+  // Issue #25, spec §7.4 (the oracle sends no reminder nor idle warning: internal/service/purge.go:22-97).
+  describe('notices', () => {
+    it('tells the removed users why, with the unused days', async () => {
+      const s = await setup({ notices: true });
+      await s.grant('lazy.idle@example.com', 8, 30);
+      await s.grant('short.user@example.com', 8, 7);
+      expect(await s.job(ctx)).toMatchObject({ expired: 1, unused: 1 });
+      const j = await s.journal();
+      expect(
+        j
+          .filter(n => n.event_type.startsWith('removed'))
+          .map(n => [n.event_type, n.recipient, n.status]),
+      ).toEqual([
+        ['removedExpired', 'short.user@example.com', 'SENT'],
+        ['removedUnused', 'lazy.idle@example.com', 'SENT'],
+      ]);
+      expect(
+        j.find(n => n.event_type === 'removedUnused')?.body_text,
+      ).toContain('not used for the last 7 days');
+    });
+
+    it('sends each expiry reminder once, then the next one inside its own window', async () => {
+      let clock = now;
+      const s = await setup({ notices: true, clock: () => clock });
+      // Used today, ends in 29 days.
+      await s.grant('busy.user@example.com', 1, 30);
+      expect(await s.job(ctx)).toMatchObject({ reminders: 1 });
+      expect(await s.job(ctx)).not.toHaveProperty('reminders');
+      clock = new Date(now.getTime() + 23 * DAY);
+      expect(await s.job(ctx)).toMatchObject({ reminders: 1 });
+      const reminders = (await s.journal()).filter(
+        n => n.event_type === 'expiryReminder',
+      );
+      expect(reminders).toHaveLength(2);
+      expect(reminders[1].body_text).toContain(
+        'Your license ends on 2030-04-08.',
+      );
+    });
+
+    it('warns an idle holder once per idle period with the removal date, never an admin reservation', async () => {
+      const s = await setup({ notices: true });
+      // Assigned 6 days ago, for 90 days, never used (`.idle`).
+      await s.grant('quiet.idle@example.com', 6, 90);
+      await s.grant('kept.idle@example.com', 6, 90, { admin_reserved: true });
+      expect(await s.job(ctx)).toMatchObject({ idleWarnings: 1 });
+      expect(await s.job(ctx)).not.toHaveProperty('idleWarnings');
+      const warnings = (await s.journal()).filter(
+        n => n.event_type === 'idleWarning',
+      );
+      expect(warnings.map(w => w.recipient)).toEqual([
+        'quiet.idle@example.com',
+      ]);
+      expect(warnings[0].body_text).toContain('removed on 2030-03-11');
+    });
+
+    it('journals the notices as skipped in shadow mode, still once', async () => {
+      const s = await setup({ notices: true, shadowMode: true });
+      await s.grant('quiet.idle@example.com', 6, 90);
+      await s.job(ctx);
+      await s.job(ctx);
+      expect(s.send).not.toHaveBeenCalled();
+      expect((await s.journal()).map(n => [n.event_type, n.status])).toEqual([
+        ['idleWarning', 'SHADOW_SKIPPED'],
+      ]);
+    });
+
+    it('sends no notice for a license due for removal that was not removed', async () => {
+      const s = await setup({ notices: true });
+      await s.grant('lazy.idle@example.com', 8, 30);
+      jest
+        .spyOn(s.procurement, 'unassign')
+        .mockRejectedValueOnce(
+          new ProcurementError('licensePool.unassign', 'HTTP_5XX', 503),
+        );
+      expect(await s.job(ctx)).toMatchObject({ failed: 1 });
+      expect(await s.journal()).toEqual([]);
+    });
   });
 });
