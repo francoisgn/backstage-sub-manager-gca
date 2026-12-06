@@ -323,6 +323,25 @@ export function readGcaConfig(
     });
     config.policy.defaultDuration = config.policy.durations[0].code;
   }
+  // Coordinator defect class 6: with shadow mode off, a simulated writer would report grants that never happened.
+  if (!config.shadowMode) {
+    if (config.gcp.mode === 'simulated') {
+      issues.push({
+        path: `${ROOT}.gcp.mode`,
+        message:
+          'simulated while shadowMode is false: use live, or turn shadowMode on',
+      });
+      fatal = true;
+    }
+    if (config.credentials.mode === 'simulated') {
+      issues.push({
+        path: `${ROOT}.credentials.mode`,
+        message:
+          'simulated while shadowMode is false: choose a real provider, or turn shadowMode on',
+      });
+      fatal = true;
+    }
+  }
   for (const key of LINK_KEYS) {
     const r = validateLink(key, config.links[key], opts);
     config.links[key] = r.value;

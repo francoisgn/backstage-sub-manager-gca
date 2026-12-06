@@ -177,7 +177,15 @@ describe('readGcaConfig booleans and numbers from environment strings', () => {
     ['false', false],
     [false, false],
   ])('reads shadowMode %p as %p', (raw, want) => {
-    const r = readGcaConfig({ shadowMode: raw }, { production: true });
+    // Real writers: shadowMode false with simulators is refused on its own (defect class 6).
+    const r = readGcaConfig(
+      {
+        shadowMode: raw,
+        gcp: { mode: 'live', billingAccountId: 'X' },
+        credentials: { mode: 'none' },
+      },
+      { production: true },
+    );
     expect(r.fatal).toBe(false);
     expect(r.config.shadowMode).toBe(want);
   });
@@ -280,5 +288,45 @@ describe('readGcaConfig providers (spec §7.3, §8.1, §10)', () => {
       site: 'site',
     });
     expect(config.notifications.events.queued).toBe(false);
+  });
+
+  // Coordinator defect class 6: real writes with a simulated writer would report grants that never happened.
+  it.each([
+    [{ gcp: { mode: 'simulated' }, credentials: { mode: 'none' } }, 'gcp.mode'],
+    [
+      {
+        gcp: { mode: 'live', billingAccountId: 'X' },
+        credentials: { mode: 'simulated' },
+      },
+      'credentials.mode',
+    ],
+  ])(
+    'refuses shadowMode false with a simulated writing provider (%p)',
+    (raw, key) => {
+      const r = readGcaConfig(
+        { shadowMode: false, ...raw },
+        { production: false },
+      );
+      expect(r.fatal).toBe(true);
+      expect(r.issues.map(i => i.path)).toContain(`gcaLicenseManager.${key}`);
+    },
+  );
+  it('accepts simulated writers in shadow mode, and real writers without it', () => {
+    expect(
+      readGcaConfig({ shadowMode: true }, { production: false }).fatal,
+    ).toBe(false);
+    expect(
+      readGcaConfig(
+        {
+          shadowMode: false,
+          gcp: { mode: 'live', billingAccountId: 'X' },
+          credentials: {
+            mode: 'cloud-identity-groups',
+            groups: ['g@example.com'],
+          },
+        },
+        { production: false },
+      ).fatal,
+    ).toBe(false);
   });
 });
