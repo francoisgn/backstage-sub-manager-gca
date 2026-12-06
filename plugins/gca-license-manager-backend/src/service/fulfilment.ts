@@ -247,7 +247,7 @@ export class FulfilmentService {
     if (!alreadyLicensed && !req.reserved_at) {
       let full: boolean;
       try {
-        full = await this.reserveSeat(id, current.id);
+        full = await this.reserveSeat(req, current.id);
       } catch (err) {
         // A busy pool changes nothing: recording a buffer would itself need the lock (defect class 3).
         if (err instanceof PoolLockTimeoutError) throw err;
@@ -358,12 +358,21 @@ export class FulfilmentService {
    * lock stays busy.
    */
   private async reserveSeat(
-    requestId: number,
+    req: RequestRow,
     subscriptionId: string,
   ): Promise<boolean> {
+    const requestId = Number(req.id);
     return inPool(
       this.knex,
       async trx => {
+        // Defect class 4: while anyone waits, a free seat goes to the head of the waiting list (served by the
+        // queue job), never to a newcomer. A queued or buffered request is the one being served.
+        if (req.status !== 'QUEUED' && req.status !== 'BUFFERED') {
+          const waiting = await trx('queue_entries')
+            .where({ status: 'WAITING' })
+            .first('id');
+          if (waiting) return true;
+        }
         if (
           (await this.effectiveAvailableSeats(
             subscriptionId,

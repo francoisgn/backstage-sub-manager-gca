@@ -215,6 +215,24 @@ describeWithDatabase('FulfilmentService (PostgreSQL 16 + simulators)', () => {
     ).toBe('ASSIGNED');
   });
 
+  // Defect class 4: a freed seat belongs to the head of the waiting list, not to a newcomer.
+  it('queues a new request behind the waiting list even when a seat is free', async () => {
+    const { service, procurement, order, draft } = await setup({ seats: 1 });
+    expect(
+      (await service.submit(await draft('first.user@example.com'), {})).outcome,
+    ).toBe('ASSIGNED');
+    expect(
+      (await service.submit(await draft('waiting.user@example.com'), {}))
+        .outcome,
+    ).toBe('QUEUED');
+    await procurement.unassign(order.name, ['first.user@example.com'], 'JOB');
+    await db
+      .knex('license_assignments')
+      .update({ ended_at: new Date(), end_reason: 'UNUSED' });
+    const late = await service.submit(await draft('late.user@example.com'), {});
+    expect(late).toMatchObject({ outcome: 'QUEUED', queuePosition: 2 });
+  });
+
   // Defect class 3: recording a buffer needs the lock too, so a busy pool changes nothing and says so.
   it('changes nothing when the pool lock stays busy, with a retryable error', async () => {
     const { service, draft, request } = await setup();
