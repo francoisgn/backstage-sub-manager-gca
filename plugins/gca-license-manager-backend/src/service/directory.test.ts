@@ -1,0 +1,101 @@
+import { createSimulatedDirectoryProvider } from '@belayline/backstage-plugin-gcp-core-node';
+import {
+  createSimulatedDirectory,
+  DirectoryUnavailableError,
+  fromGcpCoreDirectory,
+  lookupWithTimeout,
+} from './directory';
+
+// spec §11.2 e-mail markers of the deterministic simulator
+describe('simulated directory', () => {
+  const dir = createSimulatedDirectory({
+    eligibilityCode: 'SIM0001',
+    status: 'ACTIVE',
+  });
+  it('answers an active, eligible account by default', async () => {
+    expect(await dir.lookupUser('jane.doe@example.com')).toMatchObject({
+      email: 'jane.doe@example.com',
+      status: 'ACTIVE',
+      eligibilityCode: 'SIM0001',
+      isExternal: false,
+    });
+  });
+  it.each([
+    ['a.ko@example.com', { status: 'INACTIVE' }],
+    ['a.nocode@example.com', { eligibilityCode: undefined }],
+    ['a.badcode@example.com', { eligibilityCode: 'BADCODE9' }],
+    ['a.ext@example.com', { isExternal: true }],
+  ])('%s', async (email, want) => {
+    expect(await dir.lookupUser(email)).toMatchObject(want);
+  });
+  it('does not know a ghost', async () => {
+    expect(await dir.lookupUser('a.ghost@example.com')).toBeNull();
+  });
+  it('fails technically on edslow (timeout) and ederr (503)', async () => {
+    await expect(dir.lookupUser('a.ederr@example.com')).rejects.toBeInstanceOf(
+      DirectoryUnavailableError,
+    );
+    await expect(
+      lookupWithTimeout(dir, 'a.edslow@example.com', 50),
+    ).rejects.toBeInstanceOf(DirectoryUnavailableError);
+  });
+});
+
+describe('gcp-core directory adapter (spec §8.1 field mapping)', () => {
+  const core = createSimulatedDirectoryProvider([
+    {
+      email: 'jane.doe@example.com',
+      displayName: 'Jane',
+      active: true,
+      attributes: {
+        jobCode: 'AB12',
+        businessUnit: 'R&D',
+        site: 'Site A',
+        contractor: 'true',
+      },
+    },
+    { email: 'left@example.com', active: false, attributes: {} },
+  ]);
+  const mapping = {
+    status: 'status',
+    eligibilityCode: 'jobCode',
+    businessUnit: 'businessUnit',
+    division: 'division',
+    site: 'site',
+    country: 'country',
+    jobTitle: 'jobTitle',
+    managerName: 'managerName',
+    costCenter: 'costCenter',
+    isExternal: 'contractor',
+  };
+  const dir = fromGcpCoreDirectory(core, mapping);
+  it('maps the attributes; status from `active` when no status attribute', async () => {
+    expect(await dir.lookupUser('Jane.Doe@example.com')).toMatchObject({
+      email: 'jane.doe@example.com',
+      status: 'ACTIVE',
+      eligibilityCode: 'AB12',
+      businessUnit: 'R&D',
+      site: 'Site A',
+      isExternal: true,
+    });
+    expect(await dir.lookupUser('left@example.com')).toMatchObject({
+      status: 'INACTIVE',
+    });
+    expect(await dir.lookupUser('nobody@example.com')).toBeNull();
+  });
+  it('turns a provider error into a technical KO', async () => {
+    const broken = fromGcpCoreDirectory(
+      {
+        id: 'x',
+        getAccount: async () => {
+          throw new Error('503');
+        },
+        getAccounts: async () => new Map(),
+      },
+      mapping,
+    );
+    await expect(broken.lookupUser('a@example.com')).rejects.toBeInstanceOf(
+      DirectoryUnavailableError,
+    );
+  });
+});

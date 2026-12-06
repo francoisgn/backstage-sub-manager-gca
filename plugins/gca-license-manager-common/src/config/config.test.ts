@@ -242,3 +242,43 @@ describe('readGcaConfig booleans and numbers from environment strings', () => {
     expect(bad.config.policy.unusedDays).toBe(7);
   });
 });
+
+describe('readGcaConfig providers (spec §7.3, §8.1, §10)', () => {
+  it('defaults to simulated credentials and directory, every event on', () => {
+    const { config } = readGcaConfig(undefined, { production: false });
+    expect(config.credentials).toEqual({
+      mode: 'simulated',
+      groups: [],
+      reconcileMaxChangesPerRun: 200,
+    });
+    expect(config.directory.mode).toBe('simulated');
+    expect(config.directory.fieldMapping.eligibilityCode).toBe(
+      'eligibilityCode',
+    );
+    expect(config.notifications.events.licenseAssigned).toBe(true);
+    expect(config.gcp.simulatedSeats).toBe(10);
+  });
+  it('reads the groups, a field mapping and a switched-off event', () => {
+    const { config, issues } = readGcaConfig(
+      {
+        credentials: {
+          mode: 'cloud-identity-groups',
+          groups: ['gca-users@example.com'],
+        },
+        directory: {
+          mode: 'gcp-core',
+          fieldMapping: { eligibilityCode: 'jobCode' },
+        },
+        notifications: { events: { queued: 'false' } },
+      },
+      { production: false },
+    );
+    expect(issues).toEqual([]);
+    expect(config.credentials.groups).toEqual(['gca-users@example.com']);
+    expect(config.directory.fieldMapping).toMatchObject({
+      eligibilityCode: 'jobCode',
+      site: 'site',
+    });
+    expect(config.notifications.events.queued).toBe(false);
+  });
+});

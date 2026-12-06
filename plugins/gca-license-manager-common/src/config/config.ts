@@ -10,8 +10,24 @@ import {
   configNumber,
 } from '@belayline/backstage-plugin-gcp-core-common';
 import { z } from 'zod';
+import { GCA_EVENTS, GcaEvent } from '../notifications/templates';
 
 const ROOT = 'gcaLicenseManager';
+
+/** Fields of a directory account (spec §8.1) read from gcp-core attributes. */
+export const DIRECTORY_FIELDS = [
+  'status',
+  'eligibilityCode',
+  'businessUnit',
+  'division',
+  'site',
+  'country',
+  'jobTitle',
+  'managerName',
+  'costCenter',
+  'isExternal',
+] as const;
+export type DirectoryField = (typeof DIRECTORY_FIELDS)[number];
 const PLACEHOLDER_DOMAINS = ['example.com', 'example.org', 'example.net'];
 
 export const LINK_KEYS = [
@@ -124,6 +140,8 @@ const schema = z.object({
       orderIds: z.array(z.string().min(1)).default([]),
       unitPricePerSeatMonthly: configNumber(0, { min: 0 }),
       currency: z.string().default('USD'),
+      /** Seats of the simulated order (`gcp.mode: simulated`). */
+      simulatedSeats: configNumber(10, { min: 0, int: true }),
     })
     .prefault({} as never),
   policy: z
@@ -166,6 +184,46 @@ const schema = z.object({
         })
         .prefault({} as never),
       questions: z.array(questionSchema).default([]),
+    })
+    .prefault({} as never),
+  // spec §7.3, §8.3: who adds the user to the IAM bundle groups.
+  credentials: z
+    .object({
+      mode: z
+        .enum(['cloud-identity-groups', 'none', 'simulated'])
+        .default('simulated'),
+      groups: z.array(z.string().min(1)).default([]),
+      reconcileMaxChangesPerRun: posInt(200),
+    })
+    .prefault({} as never),
+  // spec §8.1: `gcp-core` reads gcp-core's directory provider (catalog, http... per `gcpCore.directory.mode`).
+  directory: z
+    .object({
+      mode: z.enum(['gcp-core', 'simulated']).default('simulated'),
+      timeoutMs: posInt(5000),
+      /** Attribute names of the gcp-core `DirectoryAccount.attributes` mapped to the spec §8.1 fields. */
+      fieldMapping: z
+        .object(
+          Object.fromEntries(
+            DIRECTORY_FIELDS.map(f => [f, z.string().min(1).default(f)]),
+          ) as Record<DirectoryField, z.ZodDefault<z.ZodString>>,
+        )
+        .prefault({}),
+      /** Eligibility code of the simulated accounts, added to the allowlist in simulated mode. */
+      simulatedCode: z.string().min(1).default('SIM0001'),
+    })
+    .prefault({} as never),
+  // spec §10: each event can be switched off.
+  notifications: z
+    .object({
+      events: z
+        .object(
+          Object.fromEntries(GCA_EVENTS.map(e => [e, bool(true)])) as Record<
+            GcaEvent,
+            ReturnType<typeof bool>
+          >,
+        )
+        .prefault({} as never),
     })
     .prefault({} as never),
   jobs: z

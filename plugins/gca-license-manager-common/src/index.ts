@@ -13,3 +13,4 @@ export * from './engine';
 export * from './permissions';
 export * from './config/config';
 export * from './api/schemas';
+export * from './notifications/templates';
