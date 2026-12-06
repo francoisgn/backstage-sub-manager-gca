@@ -47,6 +47,11 @@ export class LicenseRemoval {
     this.now = options.now ?? (() => new Date());
   }
 
+  /** Whether removals are only audited (shadow mode): the purge reports from it, it has no setting of its own. */
+  get shadowMode(): boolean {
+    return this.options.shadowMode;
+  }
+
   async remove(
     licenses: RemovableLicense[],
     reason: EndReason,

@@ -109,6 +109,28 @@ describe('MyLicensePage', () => {
     expect(screen.queryByText('Shadow mode')).not.toBeInTheDocument();
   });
 
+  // Review LOT-002 finding 4 (surviving mutant): an empty link is hidden (#18 error behaviour), a configured one shown.
+  it('hides a link configured empty and shows the configured ones', async () => {
+    await render(
+      api(
+        status({
+          links: {
+            userGuide: 'https://docs.example.com/guide',
+            help: '',
+            support: '',
+          },
+        }),
+      ),
+    );
+    expect(screen.getByRole('link', { name: 'User guide' })).toHaveAttribute(
+      'href',
+      'https://docs.example.com/guide',
+    );
+    expect(screen.queryByRole('link', { name: 'Help' })).toBeNull();
+    expect(screen.queryByRole('link', { name: 'Support' })).toBeNull();
+    expect(screen.queryByText('Help')).toBeNull();
+  });
+
   it('says so when the pool counters are unknown', async () => {
     await render(api(status({ pool: null })));
     expect(screen.getByText('Seat counters unavailable')).toBeInTheDocument();

@@ -64,7 +64,6 @@ export function createPurgeJob(opts: {
   unusedDays: number;
   /** Share of the active licenses one run may reclaim for inactivity (`policy.reclaimMaxShare`). */
   reclaimMaxShare?: number;
-  shadowMode: boolean;
   usageProvider?: GcaUsageProvider;
   now?: () => Date;
   onSeatsFreed?: () => void;
@@ -235,7 +234,7 @@ export function createPurgeJob(opts: {
       ...(sent.reminders > 0 ? { reminders: sent.reminders } : {}),
       ...(sent.idleWarnings > 0 ? { idleWarnings: sent.idleWarnings } : {}),
       // What the purge would have removed: the number to compare with the tool that still owns the removals.
-      ...(opts.shadowMode ? { shadowSkipped } : {}),
+      ...(opts.removal.shadowMode ? { shadowSkipped } : {}),
       ...(reclaimAborted ? { reclaimAborted } : {}),
     };
   };

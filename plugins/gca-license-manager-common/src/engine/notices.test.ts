@@ -26,7 +26,9 @@ describe('expiryReminderDue', () => {
 
   it('sends each reminder once: a reminder sent inside the current window counts', () => {
     // The 30-day reminder went 20 days ago; the 7-day window is not reached yet.
-    expect(expiryReminderDue(at(10), now, [30, 7], at(-20), LONG_AGO)).toBeNull();
+    expect(
+      expiryReminderDue(at(10), now, [30, 7], at(-20), LONG_AGO),
+    ).toBeNull();
     // Inside the 7-day window, the 30-day reminder sent before it does not count.
     expect(expiryReminderDue(at(5), now, [30, 7], at(-20), LONG_AGO)).toEqual({
       reminderDays: 7,
@@ -37,7 +39,9 @@ describe('expiryReminderDue', () => {
 
   it('starts again after a renewal moved the planned end', () => {
     // A reminder was sent for the old end; the new end is 40 days away, then in the 30-day window again.
-    expect(expiryReminderDue(at(40), now, [30, 7], at(-3), LONG_AGO)).toBeNull();
+    expect(
+      expiryReminderDue(at(40), now, [30, 7], at(-3), LONG_AGO),
+    ).toBeNull();
     expect(expiryReminderDue(at(29), now, [30, 7], at(-3), LONG_AGO)).toEqual({
       reminderDays: 30,
       daysLeft: 29,

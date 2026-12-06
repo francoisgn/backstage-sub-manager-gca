@@ -72,7 +72,7 @@ export function registerGcaJobs(opts: {
       removal: services.removal,
       unusedDays: config.policy.unusedDays,
       reclaimMaxShare: config.policy.reclaimMaxShare,
-      shadowMode: config.shadowMode,
+      // Shadow mode comes from the removal service (review LOT-002 finding 4): no second setting to wire.
       usageProvider: extensions.usage,
       onSeatsFreed: kickQueue('purge'),
       notices: {

@@ -95,7 +95,6 @@ describeWithDatabase('purge job (PostgreSQL 16 + simulator)', () => {
       procurement,
       removal,
       unusedDays: 7,
-      shadowMode: opts.shadowMode ?? false,
       now: clock,
       onSeatsFreed: freed,
       ...(opts.notices

@@ -228,6 +228,9 @@ describeWithDatabase(
         switched: { from: s.first.name, to: next },
         migrated: 2,
         requeued: 1,
+        // Review LOT-002 finding 4 (surviving mutant): the requeue itself revokes the roles, the reconciliation that
+        // follows has nothing left to do (oracle: subscription.go:155).
+        credentials: { revoked: 0, granted: 0 },
       });
       expect(await s.current()).toMatchObject({ id: next, seats_total: 2 });
       expect(await s.subscription(s.first.name)).toMatchObject({
@@ -535,6 +538,28 @@ describeWithDatabase(
         { id: s.first.name, state: 'CANCELLED', seats_last_known: 3 },
         { id: next, state: 'INACTIVE', seats_last_known: 5 },
       ]);
+    });
+
+    // Review LOT-002 finding 4 (surviving mutant): an order Google no longer lists at all stays in the history,
+    // inactive since the run that missed it (oracle: internal/store/subscriptions.go:59-64 at 1cb8855).
+    it('keeps an order Google stopped listing, inactive, and switches away from it', async () => {
+      const s = await setup({ seats: 3 });
+      await s.job();
+      const next = s.procurement.renew({ seats: 3, start: ago(2 * DAY) });
+      const list = s.procurement.listOrders.bind(s.procurement);
+      jest
+        .spyOn(s.procurement, 'listOrders')
+        .mockImplementation(async origin =>
+          (await list(origin)).filter(o => o.name !== s.first.name),
+        );
+      expect(await s.job()).toMatchObject({
+        switched: { from: s.first.name, to: next },
+      });
+      expect(await s.subscription(s.first.name)).toMatchObject({
+        state: 'INACTIVE',
+        inactive_since: now,
+        is_current: false,
+      });
     });
 
     it('ignores an order of another product on the same billing account', async () => {
