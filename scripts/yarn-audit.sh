@@ -9,9 +9,22 @@
 # Exit codes: 0 no advisory; 1 an advisory or another failure; 75 the registry could not be reached.
 set -uo pipefail
 
+# Dated exception, added 2026-12-07: risk accepted by the operator, suite rule G5 (backstage-gcp-core
+# `docs/DECISIONS.md` › `deps.audit`, operator decision of 2026-12-06; this repository's `docs/DECISIONS.md`
+# › `deps.audit`). These node-tar advisories are fixed only in tar >= 8, whose stream API breaks Backstage's URL reader
+# (@backstage/backend-defaults <= 0.20.0-next.1 requires tar ^7). tar stays on ^7.5.24 (root `resolutions`). Only
+# these advisory IDs are ignored, the list identical to gcp-core's: any other advisory, tar's included, still fails.
+# Remove at the Backstage bump to tar 8.
+tar_accepted=(
+  1251052 1251100 1251101 1251102 1251103 1251104 1251105 1251106 1251107 1251110
+  1251111 1251112 1251113 1251114 1251115 1251116 1251117 1251319 1251320 1251643
+)
+ignore=()
+for id in "${tar_accepted[@]}"; do ignore+=(--ignore "$id"); done
+
 out="$(mktemp)"
 trap 'rm -f "$out"' EXIT
-yarn npm audit --all --recursive --environment production --severity high >"$out" 2>&1
+yarn npm audit --all --recursive --environment production --severity high "${ignore[@]}" >"$out" 2>&1
 rc=$?
 cat "$out"
 if [ "$rc" = 0 ]; then

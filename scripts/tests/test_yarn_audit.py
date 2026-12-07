@@ -84,6 +84,24 @@ class AuditCase(unittest.TestCase):
     def test_other_failure_is_a_failure(self):
         self.assertEqual(self.run_audit("some other error\n", 1).returncode, 1)
 
+    # The dated tar exception: advisories fixed only in tar >= 8, risk accepted by the operator (suite rule G5,
+    # backstage-gcp-core docs/DECISIONS.md `deps.audit`); the list is identical to gcp-core's.
+    TAR_ACCEPTED = {
+        "1251052", "1251100", "1251101", "1251102", "1251103", "1251104", "1251105", "1251106", "1251107", "1251110",
+        "1251111", "1251112", "1251113", "1251114", "1251115", "1251116", "1251117", "1251319", "1251320", "1251643",
+    }
+
+    def test_only_the_dated_tar_advisories_are_ignored(self):
+        self.run_audit(CLEAN, 0)
+        args = (self.tmp / "args.txt").read_text(encoding="utf-8").split()
+        ignored = {args[i + 1] for i, arg in enumerate(args) if arg == "--ignore"}
+        self.assertEqual(ignored, self.TAR_ACCEPTED)
+        # 1251118 is fixed in tar 7.5.24 (the resolution): it must never be ignored.
+        self.assertNotIn("1251118", ignored)
+
+    def test_an_advisory_outside_the_exception_still_fails(self):
+        self.assertEqual(self.run_audit("└─ tar\n   ├─ ID: 1251118\n   ├─ Severity: high\n", 1).returncode, 1)
+
 
 class LocalCheckCase(unittest.TestCase):
     """Copies local-check.sh into a throwaway git repository whose only step exits with a chosen code."""
