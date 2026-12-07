@@ -10,7 +10,8 @@ url-host  *  backstage.io  # Backstage official documentation
 url-host  *  docs.github.com  # GitHub official documentation
 url-host  *  yarnpkg.com  # Yarn official documentation
 # GitHub: one entry per owner (the text is github.com/<owner>), so no adopter organisation slips in.
-url-host  *  github.com/francoisgn  # this project's upstream, its suite and its Belayline harness (issue forms, badges, links)
+url-host  *  github.com/francoisgn  # the Belayline harness, and the former names of this repository and its suite (fork detection, history)
+url-host  *  github.com/gcp-backstage-plugins  # the organization of the suite: this repository and its sibling plugins (transferred 2026-12-06)
 url-host  scripts/genericity-check.py  github.com/google-github-actions  # source of the project_id input format
 # Fixed public identifiers that are product facts, not adopter values (Google API service endpoints).
 url-host  docs/spec/fork-lessons-brief.md  iam.googleapis.com  # IAM principal identifier syntax quoted by the fork-lessons brief (out of scope here)
@@ -25,3 +26,6 @@ url-host  docs/adr/0002-*  www.googleapis.com  # OAuth scope identifier .../auth
 url-host  templates/ci/gitlab/*  sts.googleapis.com  # Security Token Service endpoint of Workload Identity Federation (documented constant)
 url-host  templates/ci/gitlab/*  iamcredentials.googleapis.com  # IAM Credentials API endpoint for service account impersonation (documented constant)
 url-host  templates/ci/gitlab/*  iam.googleapis.com  # audience prefix of a workload identity provider (documented constant)
+# Google API endpoints the plugin calls (official service hosts, ADR 0002).
+url-host  plugins/gca-license-manager-backend/src/procurement/*  cloudcommerceconsumerprocurement.googleapis.com  # Consumer Procurement API v1 service endpoint (REST reference)
+url-host  *  www.postgresql.org  # PostgreSQL official documentation (advisory locks, lock_timeout, error codes)
