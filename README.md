@@ -2,8 +2,8 @@
 
 ![GCA license manager, open-source plug-in for Backstage: self-service Gemini Code Assist licenses with a waiting list, admin reservations and reconciliation with Google, shadow mode first](docs/assets/banner.png)
 
-[![CI](https://github.com/francoisgn/backstage-sub-manager-gca/actions/workflows/ci.yml/badge.svg)](https://github.com/francoisgn/backstage-sub-manager-gca/actions/workflows/ci.yml)
-![Backstage](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fraw.githubusercontent.com%2Ffrancoisgn%2Fbackstage-sub-manager-gca%2Fmaster%2Fbackstage.json&query=%24.version&label=Backstage&color=9BF0E1&logo=backstage&logoColor=black)
+[![CI](https://github.com/gcp-backstage-plugins/backstage-gca-license-manager/actions/workflows/ci.yml/badge.svg)](https://github.com/gcp-backstage-plugins/backstage-gca-license-manager/actions/workflows/ci.yml)
+![Backstage](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fraw.githubusercontent.com%2Fgcp-backstage-plugins%2Fbackstage-gca-license-manager%2Fmaster%2Fbackstage.json&query=%24.version&label=Backstage&color=9BF0E1&logo=backstage&logoColor=black)
 ![TypeScript](https://img.shields.io/badge/TypeScript-plugin_code-3178C6?logo=typescript&logoColor=white)
 ![Gemini Code Assist](https://img.shields.io/badge/Google_Cloud-Gemini_Code_Assist-A142F4?logo=googlecloud&logoColor=white)
 ![PostgreSQL](https://img.shields.io/badge/PostgreSQL-16-4169E1?logo=postgresql&logoColor=white)
@@ -21,8 +21,8 @@
 the IAM roles is useless, pools saturate and nobody can say who holds a seat or why. This plugin answers inside
 Backstage: a 9-step request wizard with directory eligibility, a waiting list and a recovery buffer, admin operations
 (approvals, **Assign / reserve**, transfers, deviations and back-port, re-date), and observability. Google is the
-source of truth for seats, PostgreSQL for intent, dates and history. Status: **pre-alpha, scaffold only, no feature
-yet** (see [Progress](#progress)).
+source of truth for seats, PostgreSQL for intent, dates and history. Status: **pre-alpha, not released**: the domain
+core and the self-service page with its jobs are in review, the admin pages are not built yet (see [Progress](#progress)).
 
 ## What it changes, concretely
 
@@ -38,7 +38,7 @@ yet** (see [Progress](#progress)).
 
 ## Architecture
 
-![Planned architecture (nothing shipped yet): the frontend plugin calls the backend plugin over HTTPS; the backend stores intent, dates and history in PostgreSQL 16, runs the pure engines of the common package, exposes extension points through the node package, calls the Consumer Procurement API through a shadow boundary, and uses the gcp-core service for auth, directory lookups and Cloud Identity group changes](docs/diagrams/architecture.svg)
+![Architecture (pre-alpha, not released): the frontend plugin calls the backend plugin over HTTPS; the backend stores intent, dates and history in PostgreSQL 16, runs the pure engines of the common package, exposes extension points through the node package, calls the Consumer Procurement API through a shadow boundary, and uses the gcp-core service for auth, directory lookups and Cloud Identity group changes](docs/diagrams/architecture.svg)
 
 <!-- Source: docs/diagrams/architecture.json → `python3 .harness/scripts/diagrams-render.py` → .excalidraw (scene,
      editable on excalidraw.com) and .svg. Commit the three files together. Banner and social preview:
@@ -55,10 +55,10 @@ backstage-gca-license-manager/
 ├── LICENSE  NOTICE  SECURITY.md            [x] Apache-2.0, security policy
 ├── templates/                              [x] app-config example, backend / frontend wiring, Terraform IAM, CI jobs
 ├── plugins/
-│   ├── gca-license-manager/                [x] frontend plugin (empty, new frontend system + legacy export)
-│   ├── gca-license-manager-backend/        [x] backend plugin (`GET /v1/health`)
-│   ├── gca-license-manager-common/         [x] contracts, permissions, pure engines (constants only)
-│   └── gca-license-manager-node/           [x] extension points (empty)
+│   ├── gca-license-manager/                [x] frontend plugin: My License page (new frontend system + legacy)
+│   ├── gca-license-manager-backend/        [x] backend plugin: REST `/v1`, migrations, fulfilment, the 6 jobs
+│   ├── gca-license-manager-common/         [x] contracts, configuration, permissions, pure engines
+│   └── gca-license-manager-node/           [x] extension points (directory, rules, credentials, usage, hooks...)
 ├── docs/
 │   ├── spec/                               [x] the specification and the fork lessons (intent)
 │   ├── adr/  DECISIONS.md  LOTS.md          [x] decisions and the plan
@@ -73,23 +73,24 @@ backstage-gca-license-manager/
 <!-- harness:begin progress -->
 | Lot | Scope | State | Issue / PR |
 |---|---|---|---|
-| LOT-001 | M1 Foundation & domain core: configuration, permissions, extension points, pure engines, migrations, Procurement client + simulator, fulfilment | 🔵 in progress | — |
-| LOT-002 | M2 Self-service UI & lifecycle jobs: wizard, 7 user states, 6 jobs, shadow mode and badge, notifications | ⚪ to do | — |
-| LOT-003 | M3 Admin operations: approvals, Assign / reserve, transfer, allowlist, deviations and back-port, re-date, admin roster, audit | ⚪ to do | — |
-| LOT-004 | M4 BI, reporting & hardening: KPIs, inventory, subscriptions history, jobs panel, importer, BigQuery usage, OpenAPI | ⚪ to do | — |
+| LOT-001 | M1 Foundation & domain core: configuration, permissions, extension points, pure engines, migrations, Procurement client + simulator, fulfilment | 🟠 in review | [#1](https://github.com/gcp-backstage-plugins/backstage-gca-license-manager/issues/1), PR [#42](https://github.com/gcp-backstage-plugins/backstage-gca-license-manager/pull/42) |
+| LOT-002 | M2 Self-service UI & lifecycle jobs: wizard, 7 user states, 6 jobs, shadow mode and badge, notifications | 🟠 in review | [#2](https://github.com/gcp-backstage-plugins/backstage-gca-license-manager/issues/2), PR [#42](https://github.com/gcp-backstage-plugins/backstage-gca-license-manager/pull/42) |
+| LOT-003 | M3 Admin operations: approvals, Assign / reserve, transfer, allowlist, deviations and back-port, re-date, admin roster, audit | ⚪ to do | [#3](https://github.com/gcp-backstage-plugins/backstage-gca-license-manager/issues/3) |
+| LOT-004 | M4 BI, reporting & hardening: KPIs, inventory, subscriptions history, jobs panel, importer, BigQuery usage, OpenAPI | ⚪ to do | [#4](https://github.com/gcp-backstage-plugins/backstage-gca-license-manager/issues/4) |
 <!-- harness:end progress -->
 
 States: ⚪ to do · 🔵 in progress · 🟠 in review · 🔴 blocked · 🟢 shipped.
 
 ## Quick start
 
-**Not yet released.** There is nothing to install in a Backstage app yet: the four packages exist but are empty,
-and nothing is published to npm. What you can do today (Node `^24.15.0 || ^26.13.0`; Yarn is the release committed in
+**Not yet released.** There is nothing to install in a Backstage app yet: the code of LOT-001 and LOT-002 is in
+review and nothing is published to npm. What you can do today (Node `^24.15.0 || ^26.13.0`; Yarn is the release committed in
 `.yarn/releases`, so Corepack is not required):
 
 ```bash
-git clone https://github.com/francoisgn/backstage-sub-manager-gca.git
-cd backstage-sub-manager-gca
+git clone git@github.com:gcp-backstage-plugins/backstage-gca-license-manager.git
+# or: git clone https://github.com/gcp-backstage-plugins/backstage-gca-license-manager.git
+cd backstage-gca-license-manager
 yarn install --immutable && yarn tsc && yarn lint && yarn test && yarn build
 bash scripts/local-check.sh        # the repository checks, the same as CI
 ```
@@ -104,17 +105,17 @@ Every key, annotated, with placeholders only: [`templates/app-config.example.yam
 
 ## Part of the suite
 
-This plugin belongs to the Belayline GCP suite for Backstage; the shared conventions are in the suite contract
-([SUITE.md](https://github.com/francoisgn/backstage-gcp-core-specs/blob/claude/idp-backstage-migration-vguvf7/docs/suite/SUITE.md)).
+This plugin belongs to the GCP plugin suite for Backstage; the shared conventions are in the suite contract
+([SUITE.md](https://github.com/gcp-backstage-plugins/backstage-gcp-core/blob/claude/idp-backstage-migration-vguvf7/docs/suite/SUITE.md)).
 
 | Repository | What it is |
 |---|---|
-| [backstage-gcp-core-specs](https://github.com/francoisgn/backstage-gcp-core-specs) | gcp-core: shared foundation (auth, directory, groups, notifications, shadow writes, UI kit) |
-| [backstage-sub-manager-gca](https://github.com/francoisgn/backstage-sub-manager-gca) | GCA license manager (this repository) |
-| [backstage-sub-manager-looker-core](https://github.com/francoisgn/backstage-sub-manager-looker-core) | Looker (Google Cloud core) admin |
-| [backstage-gcp-spend-protection](https://github.com/francoisgn/backstage-gcp-spend-protection) | Spend protection |
-| [backstage-gcp-api-whitelisting](https://github.com/francoisgn/backstage-gcp-api-whitelisting) | API allowlist |
-| [backstage-apigeeX-explorer](https://github.com/francoisgn/backstage-apigeeX-explorer) | Apigee X explorer |
+| [backstage-gcp-core](https://github.com/gcp-backstage-plugins/backstage-gcp-core) | gcp-core: shared foundation (auth, directory, groups, notifications, shadow writes, UI kit) |
+| [backstage-gca-license-manager](https://github.com/gcp-backstage-plugins/backstage-gca-license-manager) | GCA license manager (this repository) |
+| [backstage-looker-core-admin](https://github.com/gcp-backstage-plugins/backstage-looker-core-admin) | Looker (Google Cloud core) admin |
+| [backstage-gcp-spend-protection](https://github.com/gcp-backstage-plugins/backstage-gcp-spend-protection) | Spend protection |
+| [backstage-gcp-api-allowlist](https://github.com/gcp-backstage-plugins/backstage-gcp-api-allowlist) | API allowlist |
+| [backstage-apigeeX-explorer](https://github.com/gcp-backstage-plugins/backstage-apigeeX-explorer) | Apigee X explorer |
 
 ## For coding agents
 
