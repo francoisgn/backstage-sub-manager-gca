@@ -3,8 +3,8 @@
  * guard (issue #24) runs the same wiring, so a job wired without the shadow setting is caught by a test.
  */
 import type { LoggerService } from '@backstage/backend-plugin-api';
-import type { GcaConfig } from '@belayline/backstage-plugin-gca-license-manager-common';
-import { createDatabaseAuditLog } from '@belayline/backstage-plugin-gcp-core-node';
+import type { GcaConfig } from '@gcp-backstage/backstage-plugin-gca-license-manager-common';
+import { createDatabaseAuditLog } from '@gcp-backstage/backstage-plugin-gcp-core-node';
 import { Knex } from 'knex';
 import type { GcaExtensions } from '../extensions';
 import { AUDIT_TABLE, GcaServices } from '../wiring';

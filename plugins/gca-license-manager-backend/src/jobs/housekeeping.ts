@@ -2,8 +2,8 @@
  * `housekeeping` job (spec §7.4, daily): enforces the retention of the operational tables, configurable in
  * `gcaLicenseManager.retention`. A job run that is still RUNNING is never deleted.
  */
-import type { GcaConfig } from '@belayline/backstage-plugin-gca-license-manager-common';
-import { DAY_MS } from '@belayline/backstage-plugin-gca-license-manager-common';
+import type { GcaConfig } from '@gcp-backstage/backstage-plugin-gca-license-manager-common';
+import { DAY_MS } from '@gcp-backstage/backstage-plugin-gca-license-manager-common';
 import { Knex } from 'knex';
 import type { JobFn } from './runner';
 

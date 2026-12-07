@@ -6,7 +6,7 @@
  * oracle: internal/service/jobs.go:69-147 (RetryBuffer, retryEntry), internal/service/notify.go:298-320
  * (RetryEmails) at 1cb8855.
  */
-import { PRIORITY_BUFFERED } from '@belayline/backstage-plugin-gca-license-manager-common';
+import { PRIORITY_BUFFERED } from '@gcp-backstage/backstage-plugin-gca-license-manager-common';
 import type { LoggerService } from '@backstage/backend-plugin-api';
 import { Knex } from 'knex';
 import type { FulfilmentService } from '../service/fulfilment';

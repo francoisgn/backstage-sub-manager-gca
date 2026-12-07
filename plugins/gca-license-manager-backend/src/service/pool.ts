@@ -5,7 +5,7 @@
  * the same key as gcp-core `withAdvisoryLock` (`advisoryLockKeys`). It is released at commit or rollback. A waiter
  * gives up after `lock_timeout` (https://www.postgresql.org/docs/16/runtime-config-client.html#GUC-LOCK-TIMEOUT).
  */
-import { advisoryLockKeys } from '@belayline/backstage-plugin-gcp-core-node';
+import { advisoryLockKeys } from '@gcp-backstage/backstage-plugin-gcp-core-node';
 import type { Knex } from 'knex';
 
 export const POOL_LOCK = 'gca-license-manager:pool';

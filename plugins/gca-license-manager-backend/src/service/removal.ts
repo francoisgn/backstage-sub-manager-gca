@@ -7,9 +7,9 @@
  * removal leaves the license active and the next run tries again. The credentials revocation is best effort.
  */
 import type { LoggerService } from '@backstage/backend-plugin-api';
-import type { EndReason } from '@belayline/backstage-plugin-gca-license-manager-common';
-import type { GcaCredentialsProvider } from '@belayline/backstage-plugin-gca-license-manager-node';
-import { AuditLog } from '@belayline/backstage-plugin-gcp-core-node';
+import type { EndReason } from '@gcp-backstage/backstage-plugin-gca-license-manager-common';
+import type { GcaCredentialsProvider } from '@gcp-backstage/backstage-plugin-gca-license-manager-node';
+import { AuditLog } from '@gcp-backstage/backstage-plugin-gcp-core-node';
 import { Knex } from 'knex';
 import type { CallOrigin, ProcurementClient } from '../procurement/client';
 import { lockPool } from './pool';

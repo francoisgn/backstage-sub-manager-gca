@@ -1,5 +1,5 @@
 import { mockServices } from '@backstage/backend-test-utils';
-import { readGcaConfig } from '@belayline/backstage-plugin-gca-license-manager-common';
+import { readGcaConfig } from '@gcp-backstage/backstage-plugin-gca-license-manager-common';
 import { DEFAULT_JOB_SCHEDULES, scheduleJobs } from './schedule';
 import type { JobRunner } from './runner';
 

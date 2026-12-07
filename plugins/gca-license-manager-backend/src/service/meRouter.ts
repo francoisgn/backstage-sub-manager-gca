@@ -19,12 +19,12 @@ import {
   escalateBodySchema,
   gcaPermissions,
   renewBodySchema,
-} from '@belayline/backstage-plugin-gca-license-manager-common';
+} from '@gcp-backstage/backstage-plugin-gca-license-manager-common';
 import {
   GcpCoreError,
   toErrorBody,
-} from '@belayline/backstage-plugin-gcp-core-common';
-import type { UserIdentityResolver } from '@belayline/backstage-plugin-gcp-core-node';
+} from '@gcp-backstage/backstage-plugin-gcp-core-common';
+import type { UserIdentityResolver } from '@gcp-backstage/backstage-plugin-gcp-core-node';
 import type { Request, Response } from 'express';
 import Router from 'express-promise-router';
 import type { z } from 'zod';

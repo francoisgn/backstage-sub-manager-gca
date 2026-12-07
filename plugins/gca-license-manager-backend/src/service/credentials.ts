@@ -2,8 +2,8 @@
  * Built-in credentials providers (spec §8.3): `cloud-identity-groups` (through the gcp-core groups client), `none`,
  * `simulated` (marker `.iamslow` on the local part times out, spec §11.2).
  */
-import type { CloudIdentityGroupsClient } from '@belayline/backstage-plugin-gcp-core-node';
-import type { GcaCredentialsProvider } from '@belayline/backstage-plugin-gca-license-manager-node';
+import type { CloudIdentityGroupsClient } from '@gcp-backstage/backstage-plugin-gcp-core-node';
+import type { GcaCredentialsProvider } from '@gcp-backstage/backstage-plugin-gca-license-manager-node';
 
 /** A credentials failure; `retryable` sends the request to the recovery buffer. */
 export class CredentialsError extends Error {

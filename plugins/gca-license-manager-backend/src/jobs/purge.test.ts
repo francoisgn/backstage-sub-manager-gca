@@ -2,7 +2,7 @@ import { mockServices } from '@backstage/backend-test-utils';
 import {
   createDatabaseAuditLog,
   createSimulatedCloudIdentityGroupsClient,
-} from '@belayline/backstage-plugin-gcp-core-node';
+} from '@gcp-backstage/backstage-plugin-gcp-core-node';
 import {
   createTestDatabase,
   describeWithDatabase,
@@ -17,7 +17,7 @@ import { failAuditOf } from '../__testUtils__/auditFailure';
 import {
   GCA_EVENTS,
   GcaEvent,
-} from '@belayline/backstage-plugin-gca-license-manager-common';
+} from '@gcp-backstage/backstage-plugin-gca-license-manager-common';
 import { Notifier } from '../service/notifier';
 import { createPurgeJob } from './purge';
 

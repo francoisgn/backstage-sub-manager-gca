@@ -3,7 +3,7 @@ import { mockServices, startTestBackend } from '@backstage/backend-test-utils';
 import {
   gcaEligibilityRuleExtensionPoint,
   gcaExternalGrantsSourceExtensionPoint,
-} from '@belayline/backstage-plugin-gca-license-manager-node';
+} from '@gcp-backstage/backstage-plugin-gca-license-manager-node';
 import { gcaLicenseManagerPlugin } from './plugin';
 import { noDatabase } from './__testUtils__/testFeatures';
 

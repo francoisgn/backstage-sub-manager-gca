@@ -6,7 +6,7 @@ import type {
   GcaExternalGrantsSource,
   GcaNotificationProvider,
   GcaUsageProvider,
-} from '@belayline/backstage-plugin-gca-license-manager-node';
+} from '@gcp-backstage/backstage-plugin-gca-license-manager-node';
 
 /** What the adopter's modules registered through the extension points (spec §8). */
 export class GcaExtensions {

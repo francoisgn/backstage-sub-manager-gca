@@ -3,7 +3,7 @@
  * Markers on the local part of the e-mail: `.slow` makes an assignment time out (recovery buffer); `.idle` never
  * reports usage (idle reclaim). Never calls Google.
  */
-import type { ProcurementOrder } from '@belayline/backstage-plugin-gca-license-manager-common';
+import type { ProcurementOrder } from '@gcp-backstage/backstage-plugin-gca-license-manager-common';
 import {
   CallOrigin,
   LicensedUser,

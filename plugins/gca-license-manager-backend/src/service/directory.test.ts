@@ -1,4 +1,4 @@
-import { createSimulatedDirectoryProvider } from '@belayline/backstage-plugin-gcp-core-node';
+import { createSimulatedDirectoryProvider } from '@gcp-backstage/backstage-plugin-gcp-core-node';
 import {
   createSimulatedDirectory,
   DirectoryUnavailableError,
@@ -46,7 +46,7 @@ describe('gcp-core directory adapter (spec §8.1 field mapping)', () => {
     {
       email: 'jane.doe@example.com',
       displayName: 'Jane',
-      active: true,
+      activity: 'active',
       attributes: {
         jobCode: 'AB12',
         businessUnit: 'R&D',
@@ -54,7 +54,8 @@ describe('gcp-core directory adapter (spec §8.1 field mapping)', () => {
         contractor: 'true',
       },
     },
-    { email: 'left@example.com', active: false, attributes: {} },
+    { email: 'left@example.com', activity: 'inactive', attributes: {} },
+    { email: 'unsure@example.com', activity: 'unknown', attributes: {} },
   ]);
   const mapping = {
     status: 'status',
@@ -69,7 +70,7 @@ describe('gcp-core directory adapter (spec §8.1 field mapping)', () => {
     isExternal: 'contractor',
   };
   const dir = fromGcpCoreDirectory(core, mapping);
-  it('maps the attributes; status from `active` when no status attribute', async () => {
+  it('maps the attributes; status from `activity` when no status attribute', async () => {
     expect(await dir.lookupUser('Jane.Doe@example.com')).toMatchObject({
       email: 'jane.doe@example.com',
       status: 'ACTIVE',
@@ -83,6 +84,9 @@ describe('gcp-core directory adapter (spec §8.1 field mapping)', () => {
     });
     expect(await dir.lookupUser('nobody@example.com')).toBeNull();
   });
+  it('maps an `unknown` activity to an unknown (empty) status, never to INACTIVE', async () => {
+    expect((await dir.lookupUser('unsure@example.com'))?.status).toBe('');
+  });
   it('turns a provider error into a technical KO', async () => {
     const broken = fromGcpCoreDirectory(
       {
@@ -90,6 +94,7 @@ describe('gcp-core directory adapter (spec §8.1 field mapping)', () => {
         getAccount: async () => {
           throw new Error('503');
         },
+        getActivity: async () => 'unknown',
         getAccounts: async () => new Map(),
       },
       mapping,

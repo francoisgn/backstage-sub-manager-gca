@@ -33,9 +33,9 @@ import {
   RequestStatus,
   SubscriptionCandidate,
   subscriptionState,
-} from '@belayline/backstage-plugin-gca-license-manager-common';
-import type { GcaCredentialsProvider } from '@belayline/backstage-plugin-gca-license-manager-node';
-import type { AuditLog } from '@belayline/backstage-plugin-gcp-core-node';
+} from '@gcp-backstage/backstage-plugin-gca-license-manager-common';
+import type { GcaCredentialsProvider } from '@gcp-backstage/backstage-plugin-gca-license-manager-node';
+import type { AuditLog } from '@gcp-backstage/backstage-plugin-gcp-core-node';
 import { Knex } from 'knex';
 import {
   LicensePool,

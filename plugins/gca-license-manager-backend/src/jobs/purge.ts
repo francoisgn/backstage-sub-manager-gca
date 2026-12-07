@@ -21,8 +21,8 @@ import {
   lastActivity,
   PurgeLicense,
   purgeReason,
-} from '@belayline/backstage-plugin-gca-license-manager-common';
-import type { GcaUsageProvider } from '@belayline/backstage-plugin-gca-license-manager-node';
+} from '@gcp-backstage/backstage-plugin-gca-license-manager-common';
+import type { GcaUsageProvider } from '@gcp-backstage/backstage-plugin-gca-license-manager-node';
 import { Knex } from 'knex';
 import type { ProcurementClient } from '../procurement/client';
 import type { Notifier } from '../service/notifier';

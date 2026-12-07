@@ -12,10 +12,10 @@ import {
   PRIORITY_NORMAL,
   queuePositions,
   RequestStatus,
-} from '@belayline/backstage-plugin-gca-license-manager-common';
-import { GcpCoreError } from '@belayline/backstage-plugin-gcp-core-common';
-import { AuditLog } from '@belayline/backstage-plugin-gcp-core-node';
-import type { GcaCredentialsProvider } from '@belayline/backstage-plugin-gca-license-manager-node';
+} from '@gcp-backstage/backstage-plugin-gca-license-manager-common';
+import { GcpCoreError } from '@gcp-backstage/backstage-plugin-gcp-core-common';
+import { AuditLog } from '@gcp-backstage/backstage-plugin-gcp-core-node';
+import type { GcaCredentialsProvider } from '@gcp-backstage/backstage-plugin-gca-license-manager-node';
 import { Knex } from 'knex';
 import { ProcurementClient, ProcurementError } from '../procurement/client';
 import { CredentialsError } from './credentials';

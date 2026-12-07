@@ -10,7 +10,7 @@ import type {
   DirectoryAccount,
   EligibilityDecision,
   ExternalGrant,
-} from '@belayline/backstage-plugin-gca-license-manager-common';
+} from '@gcp-backstage/backstage-plugin-gca-license-manager-common';
 
 /** spec §8.1. @public */
 export interface GcaDirectoryProvider {

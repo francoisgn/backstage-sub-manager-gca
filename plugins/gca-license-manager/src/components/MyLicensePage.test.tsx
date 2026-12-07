@@ -2,7 +2,7 @@ import { renderInTestApp, TestApiProvider } from '@backstage/test-utils';
 import type {
   MeStatus,
   Step,
-} from '@belayline/backstage-plugin-gca-license-manager-common';
+} from '@gcp-backstage/backstage-plugin-gca-license-manager-common';
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import {
   GcaApiError,

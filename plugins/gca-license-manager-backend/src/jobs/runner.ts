@@ -5,22 +5,22 @@
  * Behavioural oracle (ADR 0003): internal/jobs/jobs.go:83-124 at 1cb8855. Departure: a run that finds the lock busy
  * is recorded `SKIPPED_LOCKED` (the oracle only logs it), so the Scheduled jobs panel shows it.
  *
- * The lock is a transaction (gcp-core `withAdvisoryLock`), so a running job holds one database connection for its
- * whole run. At most `maxConcurrent` jobs run at once in a process; the others wait their turn. Without that bound,
- * as many jobs as pool connections starting together (the scheduler at start) left none for their own queries and
- * every one of them waited forever. A second run of a job already running in the process is skipped at once.
+ * The lock is a session-level advisory lock held on a dedicated pool connection (gcp-core `withAdvisoryLock`), so a
+ * running job holds one database connection for its whole run. At most `maxConcurrent` jobs run at once in a process;
+ * the others wait their turn. Without that bound, as many jobs as pool connections starting together (the scheduler
+ * at start) left none for their own queries and every one of them waited forever. A second run of a job already
+ * running in the process is skipped at once.
  *
- * That transaction stays idle while the job works on other connections. A database or role that sets
- * `idle_in_transaction_session_timeout` shorter than a run ends it, and the lock with it: another replica may then
- * run the same job at once (review LOT-002 finding 6). The runner warns at start (`checkLockSettings`) and records
- * such a run FAILED with "lock was lost" instead of OK. Give the plugin's role `idle_in_transaction_session_timeout
- * = 0` (HOW_TO_INTEGRATE.md, database step).
+ * That connection stays idle with no open transaction, so `idle_in_transaction_session_timeout` does not end it. If
+ * it is lost anyway (killed backend, proxy timeout), another replica may run the same job at once (review LOT-002
+ * finding 6): gcp-core rejects once the job settles and the runner records the run FAILED with "lock was lost"
+ * instead of OK, its summary kept.
  *
  * A process that dies during a run leaves its row RUNNING: the next run of that job, which holds the lock, closes it
  * FAILED ("interrupted").
  */
 import type { LoggerService } from '@backstage/backend-plugin-api';
-import { withAdvisoryLock } from '@belayline/backstage-plugin-gcp-core-node';
+import { withAdvisoryLock } from '@gcp-backstage/backstage-plugin-gcp-core-node';
 import { Knex } from 'knex';
 
 export type JobTrigger = 'SCHEDULER' | 'MANUAL';
@@ -119,19 +119,6 @@ export class JobRunner {
     return this.jobs.has(name);
   }
 
-  /** Warns when the database ends idle transactions: the job locks would not hold for a long run. */
-  async checkLockSettings(): Promise<void> {
-    const { rows } = await this.knex.raw(
-      "select current_setting('idle_in_transaction_session_timeout') as v",
-    );
-    const v = String(rows[0]?.v ?? '0');
-    if (v !== '0')
-      this.logger.warn(
-        `the database sets idle_in_transaction_session_timeout = ${v}: a job running longer loses its lock and may ` +
-          'run twice at once across replicas; set it to 0 for the plugin role (HOW_TO_INTEGRATE.md)',
-      );
-  }
-
   async run(
     name: string,
     opts: { trigger: JobTrigger; actor?: string },
@@ -214,14 +201,11 @@ export class JobRunner {
         return result;
       });
     } catch (e) {
-      // The job ran but its lock transaction could not end: the lock was gone before the run finished.
+      // The job ran but its lock connection was lost before the run finished (gcp-core rejects after the job).
       if (!ran) throw e;
       const error = `job lock was lost before the run ended (${
         e instanceof Error ? e.message : String(e)
-      }); another run may have overlapped: check idle_in_transaction_session_timeout`.slice(
-        0,
-        MAX_ERROR_LENGTH,
-      );
+      }); another run may have overlapped`.slice(0, MAX_ERROR_LENGTH);
       this.logger.error(`job ${name}: ${error}`);
       await this.knex('job_runs')
         .where({ id: ran.runId })

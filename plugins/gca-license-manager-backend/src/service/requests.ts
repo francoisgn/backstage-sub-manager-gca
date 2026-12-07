@@ -28,14 +28,14 @@ import {
   userState,
   validateAnswers,
   EXTERNAL_ACCOUNT_MESSAGE,
-} from '@belayline/backstage-plugin-gca-license-manager-common';
+} from '@gcp-backstage/backstage-plugin-gca-license-manager-common';
 import type {
   GcaApprovalHook,
   GcaDirectoryProvider,
   GcaEligibilityRule,
-} from '@belayline/backstage-plugin-gca-license-manager-node';
-import { GcpCoreError } from '@belayline/backstage-plugin-gcp-core-common';
-import type { AuditLog } from '@belayline/backstage-plugin-gcp-core-node';
+} from '@gcp-backstage/backstage-plugin-gca-license-manager-node';
+import { GcpCoreError } from '@gcp-backstage/backstage-plugin-gcp-core-common';
+import type { AuditLog } from '@gcp-backstage/backstage-plugin-gcp-core-node';
 import { Knex } from 'knex';
 import {
   directoryActivity,

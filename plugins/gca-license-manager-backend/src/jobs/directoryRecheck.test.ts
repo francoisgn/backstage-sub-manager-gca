@@ -1,5 +1,5 @@
 import { mockServices } from '@backstage/backend-test-utils';
-import type { EligibilityDecision } from '@belayline/backstage-plugin-gca-license-manager-common';
+import type { EligibilityDecision } from '@gcp-backstage/backstage-plugin-gca-license-manager-common';
 import {
   createTestDatabase,
   describeWithDatabase,

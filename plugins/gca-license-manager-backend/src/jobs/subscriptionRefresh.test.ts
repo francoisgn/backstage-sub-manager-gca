@@ -2,11 +2,11 @@ import { mockServices } from '@backstage/backend-test-utils';
 import {
   GCA_EVENTS,
   GcaEvent,
-} from '@belayline/backstage-plugin-gca-license-manager-common';
+} from '@gcp-backstage/backstage-plugin-gca-license-manager-common';
 import {
   createDatabaseAuditLog,
   createSimulatedCloudIdentityGroupsClient,
-} from '@belayline/backstage-plugin-gcp-core-node';
+} from '@gcp-backstage/backstage-plugin-gcp-core-node';
 import {
   createTestDatabase,
   describeWithDatabase,

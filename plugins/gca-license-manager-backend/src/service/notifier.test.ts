@@ -1,6 +1,6 @@
 import { mockServices } from '@backstage/backend-test-utils';
-import { GCA_EVENTS } from '@belayline/backstage-plugin-gca-license-manager-common';
-import { createSimulatedNotificationProvider } from '@belayline/backstage-plugin-gcp-core-node';
+import { GCA_EVENTS } from '@gcp-backstage/backstage-plugin-gca-license-manager-common';
+import { createSimulatedNotificationProvider } from '@gcp-backstage/backstage-plugin-gcp-core-node';
 import {
   createTestDatabase,
   describeWithDatabase,
@@ -64,6 +64,31 @@ describeWithDatabase('Notifier (PostgreSQL 16)', () => {
         request_id: '7',
       },
     ]);
+  });
+
+  // gcp-core pin e679b25: a provider that sends nothing (gcp-core shadow mode, log mode, no reachable recipient)
+  // answers `skipped`. It is not a delivery: journalled SHADOW_SKIPPED with the reason, never SENT, never retried.
+  it('journals a gcp-core `skipped` answer SHADOW_SKIPPED, not SENT', async () => {
+    const logger = mockServices.logger.mock();
+    const n = new Notifier({
+      knex: db.knex,
+      send: sendThroughGcpCore({
+        id: 'log',
+        send: async () => ({ status: 'skipped', provider: 'log' }),
+      }),
+      logger,
+      shadowMode: false,
+      events: allOn,
+      links: { userGuide: '' },
+    });
+    expect(await n.notify('queued', { email: 'a@example.com', at })).toBe(
+      'SHADOW_SKIPPED',
+    );
+    expect((await journal())[0]).toMatchObject({
+      status: 'SHADOW_SKIPPED',
+      error: 'not sent: skipped by the notification provider log',
+    });
+    expect(logger.warn).not.toHaveBeenCalled();
   });
 
   it('journals a provider error FAILED and does not throw', async () => {

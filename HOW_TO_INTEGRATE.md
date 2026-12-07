@@ -82,19 +82,19 @@ owners refuse a MANAGER membership for the backend identity.
 
 ## Phase 4. Wire the packages
 
-**Do**: add `@belayline/backstage-plugin-gca-license-manager-backend` to `packages/backend` and wire it as in
-[`templates/backend-wiring.ts`](templates/backend-wiring.ts); add `@belayline/backstage-plugin-gca-license-manager` to
+**Do**: add `@gcp-backstage/backstage-plugin-gca-license-manager-backend` to `packages/backend` and wire it as in
+[`templates/backend-wiring.ts`](templates/backend-wiring.ts); add `@gcp-backstage/backstage-plugin-gca-license-manager` to
 `packages/app` as in [`templates/frontend-wiring.tsx`](templates/frontend-wiring.tsx): the *My License* page is served
 at `/gca-licenses` (another path through the page extension's `path` setting in the new frontend system, or the
 route you choose in the legacy one). Until npm publication the
-packages are consumed from git (SUITE.md §2). The backend depends on `@belayline/backstage-plugin-gcp-core-common` and
-`@belayline/backstage-plugin-gcp-core-node` pinned by commit: copy their two lines from the `resolutions` of this
+packages are consumed from git (SUITE.md §2). They depend on `@gcp-backstage/backstage-plugin-gcp-core-common`,
+`-node` (backend) and `-react` (frontend) pinned by commit: copy their three lines from the `resolutions` of this
 repository's root `package.json` into the `resolutions` of your root `package.json`, so that Yarn resolves them to the
 same commit. The backend needs PostgreSQL (it refuses SQLite at start) and runs its migrations on start. Each job
-holds its lock in a transaction for the whole run: give the plugin's database role
-`idle_in_transaction_session_timeout = 0` (`ALTER ROLE <role> SET idle_in_transaction_session_timeout = 0`), else a
-long run loses its lock and may run twice at once across replicas; the backend logs a warning at start when the
-setting is not 0, and such a run is recorded `FAILED` ("job lock was lost") in the `job_runs` table.
+holds a session-level advisory lock on one pool connection for the whole run (no open transaction, so
+`idle_in_transaction_session_timeout` does not end it): size the pool for it. If that connection is lost during a run
+(killed backend, a proxy or firewall that closes idle connections), the job may run twice at once across replicas;
+such a run is recorded `FAILED` ("job lock was lost") in the `job_runs` table.
 `🚧 Planned`: the exact install commands land with the first release.
 
 ## Phase 5. Verify

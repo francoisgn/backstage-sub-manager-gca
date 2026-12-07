@@ -3,7 +3,7 @@ import {
   AuditLog,
   createDatabaseAuditLog,
   createSimulatedCloudIdentityGroupsClient,
-} from '@belayline/backstage-plugin-gcp-core-node';
+} from '@gcp-backstage/backstage-plugin-gcp-core-node';
 import {
   createTestDatabase,
   describeWithDatabase,

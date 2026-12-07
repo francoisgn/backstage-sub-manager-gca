@@ -7,19 +7,19 @@ import { useApi } from '@backstage/core-plugin-api';
 import {
   ESCALATION_REASON_MAX,
   ESCALATION_REASON_MIN,
-} from '@belayline/backstage-plugin-gca-license-manager-common';
+} from '@gcp-backstage/backstage-plugin-gca-license-manager-common';
 import type {
   EndReason,
   FormQuestion,
   MeStatus,
   RequestResult,
   Step,
-} from '@belayline/backstage-plugin-gca-license-manager-common';
+} from '@gcp-backstage/backstage-plugin-gca-license-manager-common';
 import {
   RagStatus,
   ShadowModeBadge,
   StatusChip,
-} from '@belayline/backstage-plugin-gcp-core-react';
+} from '@gcp-backstage/backstage-plugin-gcp-core-react';
 import { ReactNode, useCallback, useEffect, useRef, useState } from 'react';
 import {
   GcaApiError,

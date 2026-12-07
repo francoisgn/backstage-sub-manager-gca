@@ -1,6 +1,6 @@
 import { mockServices } from '@backstage/backend-test-utils';
 import knexFactory from 'knex';
-import { withAdvisoryLock } from '@belayline/backstage-plugin-gcp-core-node';
+import { withAdvisoryLock } from '@gcp-backstage/backstage-plugin-gcp-core-node';
 import {
   createTestDatabase,
   describeWithDatabase,
@@ -130,9 +130,10 @@ describeWithDatabase('JobRunner (PostgreSQL 16)', () => {
     expect(res?.status).toBe('OK');
   });
 
-  // Review LOT-002 finding 6: the job lock is a transaction left idle while the job runs; a database
-  // idle_in_transaction_session_timeout ends it, and with it the lock. The runner warns at start and reports the run.
-  describe('a lock transaction ended by the database', () => {
+  // Review LOT-002 finding 6, gcp-core pin e679b25: the job lock is now a session-level advisory lock on an idle
+  // connection (no open transaction), so `idle_in_transaction_session_timeout` no longer ends it. A lost lock
+  // connection (killed backend, proxy timeout) is still reported: the run is recorded FAILED, its summary kept.
+  describe('the job lock and its connection', () => {
     async function withTimeout(ms: number) {
       const connection = (db.knex.client as any).config.connection;
       const knex = knexFactory({
@@ -151,23 +152,7 @@ describeWithDatabase('JobRunner (PostgreSQL 16)', () => {
       return knex;
     }
 
-    it('warns at start when the database ends idle transactions, says nothing when it does not', async () => {
-      const short = await withTimeout(300);
-      try {
-        const logger = mockServices.logger.mock();
-        await new JobRunner({ knex: short, logger }).checkLockSettings();
-        expect(logger.warn).toHaveBeenCalledWith(
-          expect.stringContaining('idle_in_transaction_session_timeout'),
-        );
-      } finally {
-        await short.destroy();
-      }
-      const logger = mockServices.logger.mock();
-      await new JobRunner({ knex: db.knex, logger }).checkLockSettings();
-      expect(logger.warn).not.toHaveBeenCalled();
-    });
-
-    it('records the run FAILED with the lost lock instead of OK, and does not throw', async () => {
+    it('keeps the lock for a run longer than idle_in_transaction_session_timeout and records it OK', async () => {
       const short = await withTimeout(300);
       try {
         const r = new JobRunner({
@@ -179,15 +164,39 @@ describeWithDatabase('JobRunner (PostgreSQL 16)', () => {
           return { expired: 1 };
         });
         const res = await r.run('purge', { trigger: 'SCHEDULER' });
-        expect(res).toMatchObject({ job: 'purge', status: 'FAILED' });
-        expect(res.error).toMatch(/lock was lost/);
+        expect(res).toMatchObject({ job: 'purge', status: 'OK' });
         const [row] = await db.knex('job_runs').select();
-        expect(row).toMatchObject({ status: 'FAILED' });
-        expect(row.error).toMatch(/lock was lost/);
-        expect(row.summary_json).toEqual({ expired: 1 });
+        expect(row).toMatchObject({ status: 'OK', error: null });
       } finally {
         await short.destroy();
       }
+    });
+
+    it('records the run FAILED when the lock connection is lost, and does not throw', async () => {
+      const r = runner();
+      r.register('purge', async () => {
+        // Another session ends the backend that holds this job's advisory lock.
+        await db.knex.raw(
+          `select pg_terminate_backend(pid) from pg_locks
+            where locktype = 'advisory' and granted and pid <> pg_backend_pid()`,
+        );
+        await new Promise(res => setTimeout(res, 200));
+        return { expired: 1 };
+      });
+      const res = await r.run('purge', { trigger: 'SCHEDULER' });
+      expect(res).toMatchObject({ job: 'purge', status: 'FAILED' });
+      expect(res.error).toMatch(/lock was lost/);
+      expect(res.error).toMatch(/database connection lost/);
+      expect(res.error).not.toMatch(/idle_in_transaction/);
+      const [row] = await db.knex('job_runs').select();
+      expect(row).toMatchObject({ status: 'FAILED' });
+      expect(row.error).toMatch(/lock was lost/);
+      expect(row.summary_json).toEqual({ expired: 1 });
+      // The runner still works after the lost connection.
+      r.register('queue', async () => ({}));
+      expect((await r.run('queue', { trigger: 'SCHEDULER' })).status).toBe(
+        'OK',
+      );
     });
   });
 
@@ -237,7 +246,7 @@ describeWithDatabase('JobRunner (PostgreSQL 16)', () => {
     expect(res.error?.length).toBeLessThanOrEqual(1000);
   });
 
-  // Each run holds a pool connection for its job lock (gcp-core withAdvisoryLock is a transaction): without a bound,
+  // Each run holds a pool connection for its job lock (gcp-core withAdvisoryLock): without a bound,
   // as many jobs as connections starting together (the scheduler at start) left none for their own work.
   it('bounds the concurrent runs so the job locks never take every pool connection (pool of 4, five jobs)', async () => {
     const r = runner();

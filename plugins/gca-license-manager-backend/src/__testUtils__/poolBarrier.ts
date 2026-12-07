@@ -1,5 +1,5 @@
 import { Knex } from 'knex';
-import { advisoryLockKeys } from '@belayline/backstage-plugin-gcp-core-node';
+import { advisoryLockKeys } from '@gcp-backstage/backstage-plugin-gcp-core-node';
 import { POOL_LOCK } from '../service/pool';
 
 /**

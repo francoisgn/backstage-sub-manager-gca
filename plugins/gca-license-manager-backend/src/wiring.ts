@@ -3,15 +3,15 @@
  * provider: the adopter's module (extension point), then the configured mode, then the simulator (spec §8, §11.2).
  */
 import type { LoggerService } from '@backstage/backend-plugin-api';
-import type { GcaConfig } from '@belayline/backstage-plugin-gca-license-manager-common';
+import type { GcaConfig } from '@gcp-backstage/backstage-plugin-gca-license-manager-common';
 import type {
   GcaCredentialsProvider,
   GcaDirectoryProvider,
-} from '@belayline/backstage-plugin-gca-license-manager-node';
+} from '@gcp-backstage/backstage-plugin-gca-license-manager-node';
 import {
   createDatabaseAuditLog,
   GcpCoreService,
-} from '@belayline/backstage-plugin-gcp-core-node';
+} from '@gcp-backstage/backstage-plugin-gcp-core-node';
 import { Knex } from 'knex';
 import { GcaExtensions } from './extensions';
 import { LiveProcurementClient, ProcurementClient } from './procurement/client';

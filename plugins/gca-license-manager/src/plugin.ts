@@ -15,7 +15,7 @@ import {
   fetchApiRef,
   PageBlueprint,
 } from '@backstage/frontend-plugin-api';
-import { GCA_LICENSE_MANAGER_PLUGIN_ID } from '@belayline/backstage-plugin-gca-license-manager-common';
+import { GCA_LICENSE_MANAGER_PLUGIN_ID } from '@gcp-backstage/backstage-plugin-gca-license-manager-common';
 import { createElement } from 'react';
 import { GcaLicenseManagerClient, gcaLicenseManagerApiRef } from './api';
 

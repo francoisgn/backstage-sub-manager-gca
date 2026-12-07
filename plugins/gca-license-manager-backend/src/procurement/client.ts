@@ -5,7 +5,7 @@
  * Credentials come from the caller (`getAccessToken`, ADC / Workload Identity through gcp-core): no key file, no new
  * dependency. Writes (assign / unassign) go through the shadow boundary of the caller, never directly.
  */
-import type { ProcurementOrder } from '@belayline/backstage-plugin-gca-license-manager-common';
+import type { ProcurementOrder } from '@gcp-backstage/backstage-plugin-gca-license-manager-common';
 
 export const PROCUREMENT_BASE_URL =
   'https://cloudcommerceconsumerprocurement.googleapis.com/v1';

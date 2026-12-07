@@ -9,7 +9,7 @@ import type {
 import type {
   GcaConfig,
   GcaJobName,
-} from '@belayline/backstage-plugin-gca-license-manager-common';
+} from '@gcp-backstage/backstage-plugin-gca-license-manager-common';
 import type { JobRunner } from './runner';
 
 type Schedule = Pick<

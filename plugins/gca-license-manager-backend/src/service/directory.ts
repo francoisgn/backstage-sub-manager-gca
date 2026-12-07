@@ -6,9 +6,13 @@
 import type {
   DirectoryAccount,
   DirectoryField,
-} from '@belayline/backstage-plugin-gca-license-manager-common';
-import type { GcaDirectoryProvider } from '@belayline/backstage-plugin-gca-license-manager-node';
-import type { DirectoryProvider } from '@belayline/backstage-plugin-gcp-core-node';
+} from '@gcp-backstage/backstage-plugin-gca-license-manager-common';
+import type { GcaDirectoryProvider } from '@gcp-backstage/backstage-plugin-gca-license-manager-node';
+import type {
+  DirectoryAccount as GcpCoreDirectoryAccount,
+  DirectoryActivity,
+} from '@gcp-backstage/backstage-plugin-gcp-core-common';
+import type { DirectoryProvider } from '@gcp-backstage/backstage-plugin-gcp-core-node';
 
 export class DirectoryUnavailableError extends Error {
   constructor(message: string) {
@@ -61,12 +65,12 @@ export function createSimulatedDirectory(opts: {
 }
 
 /**
- * Coordinator defect class 1: a directory account's activity has three states. `INACTIVE` comes only from a lookup
- * that names the account's activity; a missing one is unknown (`''`), and unknown never refuses, revokes or
- * reclaims. Local until gcp-core exports its three-state type (next pin).
+ * Coordinator defect class 1: a directory account's activity has three states (gcp-core `DirectoryActivity`).
+ * `INACTIVE` comes only from a lookup that names the account's activity; a missing one is unknown (`''`), and
+ * unknown never refuses, revokes or reclaims.
  */
 export const UNKNOWN_STATUS = '';
-export type DirectoryActivity = 'active' | 'inactive' | 'unknown';
+export type { DirectoryActivity };
 
 /** `active` / `inactive` per the allowed statuses; `unknown` without a named status. */
 export function directoryActivity(
@@ -85,13 +89,12 @@ function simulatedStatus(email: string, status: string): string {
   return marker(email, 'ko') ? 'INACTIVE' : status;
 }
 
-function gcpCoreStatus(account: { active?: unknown; activity?: unknown }) {
-  // The next gcp-core pin reports `activity: 'active' | 'inactive' | 'unknown'`; today `active` is a boolean.
-  if (account.activity === 'unknown') return UNKNOWN_STATUS;
-  if (account.activity === 'active' || account.activity === 'inactive')
-    return String(account.activity).toUpperCase();
-  if (typeof account.active === 'boolean')
-    return account.active ? 'ACTIVE' : 'INACTIVE';
+/** gcp-core's three-state `activity`; anything else (a missing field) is unknown, never inactive. */
+function gcpCoreStatus(
+  account: Partial<Pick<GcpCoreDirectoryAccount, 'activity'>>,
+) {
+  if (account.activity === 'active') return 'ACTIVE';
+  if (account.activity === 'inactive') return 'INACTIVE';
   return UNKNOWN_STATUS;
 }
 

@@ -3,7 +3,7 @@ import { Knex } from 'knex';
 
 /** Knex migrations of the plugin (shipped in the package `files`). */
 export const MIGRATIONS_DIRECTORY = resolvePackagePath(
-  '@belayline/backstage-plugin-gca-license-manager-backend',
+  '@gcp-backstage/backstage-plugin-gca-license-manager-backend',
   'migrations',
 );
 

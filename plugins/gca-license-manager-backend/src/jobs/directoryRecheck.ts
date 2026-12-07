@@ -19,8 +19,8 @@ import {
   RECHECK_MIN_INTERVAL_DAYS,
   recheckOutcome,
   RecheckOutcome,
-} from '@belayline/backstage-plugin-gca-license-manager-common';
-import type { GcaDirectoryProvider } from '@belayline/backstage-plugin-gca-license-manager-node';
+} from '@gcp-backstage/backstage-plugin-gca-license-manager-common';
+import type { GcaDirectoryProvider } from '@gcp-backstage/backstage-plugin-gca-license-manager-node';
 import { Knex } from 'knex';
 import {
   directoryActivity,

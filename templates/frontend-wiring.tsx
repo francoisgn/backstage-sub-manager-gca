@@ -3,7 +3,7 @@
 // 1) New frontend system (packages/app/src/App.tsx): the plugin is discovered from the package once it is a
 //    dependency of packages/app, or added explicitly:
 import { createApp } from '@backstage/frontend-defaults';
-import gcaLicenseManagerPlugin from '@belayline/backstage-plugin-gca-license-manager';
+import gcaLicenseManagerPlugin from '@gcp-backstage/backstage-plugin-gca-license-manager';
 
 export const app = createApp({
   features: [gcaLicenseManagerPlugin],
@@ -20,5 +20,5 @@ export const app = createApp({
 // 2) Legacy frontend system (packages/app/src/App.tsx): use the legacy export and its page under the route
 //    /gca-licenses (spec §4.1); the legacy plugin provides the REST client to the app:
 //
-//    import { GcaLicenseManagerPage } from '@belayline/backstage-plugin-gca-license-manager';
+//    import { GcaLicenseManagerPage } from '@gcp-backstage/backstage-plugin-gca-license-manager';
 //    <Route path="/gca-licenses" element={<GcaLicenseManagerPage />} />

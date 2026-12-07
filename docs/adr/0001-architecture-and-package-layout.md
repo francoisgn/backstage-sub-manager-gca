@@ -36,9 +36,10 @@ plugins that share one foundation, `gcp-core` (SUITE.md §1, §4). Facts that co
 
 ## Decision
 
-- Packages (SUITE.md §2, scope `@belayline`, D4): `@belayline/backstage-plugin-gca-license-manager` (role
-  `frontend-plugin`), `-backend` (`backend-plugin`), `-common` (`common-library`), `-node` (`node-library`). Plugin id
-  `gca-license-manager`, configuration root `gcaLicenseManager`.
+- Packages (SUITE.md §2, scope `@gcp-backstage`, G4; D4 first named it `@belayline`):
+  `@gcp-backstage/backstage-plugin-gca-license-manager` (role `frontend-plugin`), `-backend` (`backend-plugin`),
+  `-common` (`common-library`), `-node` (`node-library`). Plugin id `gca-license-manager`, configuration root
+  `gcaLicenseManager`.
 - **`-common` is isomorphic**: contracts (Zod), permissions, constants and **every pure engine** (eligibility, seat
   accounting, queue order, purge rule, rollover selection, back-port dates, re-date projection, order detection)
   — ADR 0003.

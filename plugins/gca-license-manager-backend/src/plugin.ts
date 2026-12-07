@@ -7,7 +7,7 @@ import {
   GCA_LICENSE_MANAGER_PLUGIN_ID,
   gcaLicenseManagerPermissions,
   readGcaConfig,
-} from '@belayline/backstage-plugin-gca-license-manager-common';
+} from '@gcp-backstage/backstage-plugin-gca-license-manager-common';
 import {
   gcaApprovalHookExtensionPoint,
   gcaCredentialsProviderExtensionPoint,
@@ -16,12 +16,12 @@ import {
   gcaExternalGrantsSourceExtensionPoint,
   gcaNotificationProviderExtensionPoint,
   gcaUsageProviderExtensionPoint,
-} from '@belayline/backstage-plugin-gca-license-manager-node';
+} from '@gcp-backstage/backstage-plugin-gca-license-manager-node';
 import { catalogServiceRef } from '@backstage/plugin-catalog-node';
 import {
   createUserIdentityResolver,
   gcpCoreServiceRef,
-} from '@belayline/backstage-plugin-gcp-core-node';
+} from '@gcp-backstage/backstage-plugin-gcp-core-node';
 import Router from 'express-promise-router';
 import { applyMigrations } from './database/migrations';
 import { GcaExtensions } from './extensions';
@@ -156,11 +156,6 @@ export const gcaLicenseManagerPlugin = createBackendPlugin({
         });
         // Each run is locked and recorded in job_runs.
         const runner = new JobRunner({ knex, logger });
-        await runner
-          .checkLockSettings()
-          .catch(e =>
-            logger.warn(`job lock settings not checked: ${String(e)}`),
-          );
         registerGcaJobs({
           runner,
           knex,

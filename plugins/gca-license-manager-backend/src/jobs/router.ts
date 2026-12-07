@@ -8,12 +8,12 @@ import type {
   PermissionsService,
 } from '@backstage/backend-plugin-api';
 import { AuthorizeResult } from '@backstage/plugin-permission-common';
-import { gcaPermissions } from '@belayline/backstage-plugin-gca-license-manager-common';
+import { gcaPermissions } from '@gcp-backstage/backstage-plugin-gca-license-manager-common';
 import {
   GcpCoreError,
   toErrorBody,
-} from '@belayline/backstage-plugin-gcp-core-common';
-import type { UserIdentityResolver } from '@belayline/backstage-plugin-gcp-core-node';
+} from '@gcp-backstage/backstage-plugin-gcp-core-common';
+import type { UserIdentityResolver } from '@gcp-backstage/backstage-plugin-gcp-core-node';
 import type { Request, Response } from 'express';
 import Router from 'express-promise-router';
 import type { JobRunner } from './runner';

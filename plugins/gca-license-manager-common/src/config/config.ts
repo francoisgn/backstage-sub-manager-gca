@@ -8,7 +8,7 @@
 import {
   configBoolean,
   configNumber,
-} from '@belayline/backstage-plugin-gcp-core-common';
+} from '@gcp-backstage/backstage-plugin-gcp-core-common';
 import { z } from 'zod';
 import { GCA_EVENTS, GcaEvent } from '../notifications/templates';
 

@@ -1,7 +1,7 @@
 import {
   CloudIdentityGroupsClient,
   createSimulatedCloudIdentityGroupsClient,
-} from '@belayline/backstage-plugin-gcp-core-node';
+} from '@gcp-backstage/backstage-plugin-gcp-core-node';
 import { createGroupsCredentials } from './credentials';
 
 // Review LOT-001 finding 6, spec §7.3: the reconciliation must see OWNER and MANAGER to never remove them.

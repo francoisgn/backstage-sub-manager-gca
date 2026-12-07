@@ -3,7 +3,7 @@
  * Shadow mode serves nobody (serving writes to Google): the list is kept as it is.
  * oracle: internal/service/jobs.go:17-67 at 1cb8855 (ProcessQueue, batch of 50).
  */
-import { sortQueue } from '@belayline/backstage-plugin-gca-license-manager-common';
+import { sortQueue } from '@gcp-backstage/backstage-plugin-gca-license-manager-common';
 import { Knex } from 'knex';
 import type { FulfilmentService } from '../service/fulfilment';
 import { RequestClaimError } from '../service/fulfilment';

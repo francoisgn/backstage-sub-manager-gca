@@ -17,7 +17,7 @@ Setting a single-valued slot twice stops the backend with the ids of both module
 
 ```ts
 import { createBackendModule } from '@backstage/backend-plugin-api';
-import { gcaEligibilityRuleExtensionPoint } from '@belayline/backstage-plugin-gca-license-manager-node';
+import { gcaEligibilityRuleExtensionPoint } from '@gcp-backstage/backstage-plugin-gca-license-manager-node';
 
 export default createBackendModule({
   pluginId: 'gca-license-manager',
