@@ -1,14 +1,14 @@
 # Belayline lock: written by scripts/harness-sync.sh, do not edit by hand.
-version	0.10.0-dev
+version	0.9.0
 repo	francoisgn/belayline-agentic-harness
-commit	11fdb27d435ae8087a11b0609efe3e0fb0d78a7e
+commit	78bb75e04c09d733e446e60748734d440bbe32d5
 file	751a91ca36d20e017d84fe11a2d255f888ac2d8eef570ea18aed6b4d22a43353	.claude/agents/adversarial-reviewer.md
 file	9221c532ac59ce323fb27b5b0286144ee5e7e8b896063317dcb022efba1a5c4f	.claude/agents/doc-steward.md
 file	d3769942a8553120ba1a2c5f41f259f57e01239ef3c63dbc40a1c0139e465de8	.claude/agents/flow-monitor.md
 file	8fe3e4a64c33924eb4ac01e1c15624b52f7d07ae9b9c8a9b5f1c1da35f05a59d	.claude/agents/issue-steward.md
 file	52f74f244d94940135418d6d73fe3674e7872eabf2bbdf16c5c8b2bd3d8c9660	.claude/skills/feedback-triage/SKILL.md
 file	bb675c5285844841572370b0357b52e3c875176c051534caf40780985b01d0cf	.claude/skills/harness-update/SKILL.md
-file	12724fdd41f3f4c58da19045d98c2d1c8a1fe52ba00d03f773bcf16d08665eda	.claude/skills/intent/SKILL.md
+file	98c2b41fe85d45c4bcc459fc5451ac2f91c2355fa21db80ef35ff10e6d40ef7e	.claude/skills/intent/SKILL.md
 file	87bd082194c223da5d09f8ea4f31e13ce19f2732f98385ffaddd6b81889e82d4	.claude/skills/lesson-propose/SKILL.md
 file	0bc6fdd589bd21b48696d51dd7e7839900eb461cd9410edef60a2beb586945c7	.claude/skills/lessons-check/SKILL.md
 file	fe68932dbf3edf35c9301d18e6507aff15e3a0e7cbf911082aec4163a15f30c0	.claude/skills/local-check/SKILL.md
@@ -28,7 +28,7 @@ file	e6bafca025ec95462c91d3816debc65a5895ee348d3acf6e5ff12b47414a64fb	.harness/d
 file	39ebe2504f66d3cdc558756fc415e40b7ba51e29c21c1023520987dd51e8c10f	.harness/docs/FINOPS.md
 file	6bef9ecc3ba98c543571e941f3b0c403047708b23d099ebfdeae2cf303297928	.harness/docs/LESSONS.md
 file	4e49adace4da25bdce2410583f2c99ef22c767dd83cb05aac5ef601f2798a768	.harness/docs/MAC-HANDOFF.md
-file	813921b15b15d8e4741b6f55744261cf487fae1f6396b13750293f0cfcb6d89e	.harness/docs/METHODOLOGY.md
+file	9bff401db36dc88dc85205b8776ca7d64aefa729b5f22ac0a2fff1456c8a59ab	.harness/docs/METHODOLOGY.md
 file	86f8c53ce535827e50e7ddd0c743ed2d14076e699b3d992ea8c8629d176a2830	.harness/docs/ORCHESTRATION.md
 file	421f91f5746a037c92bf84222396e41215484f26af39ff86c26c0af3b1fd1b26	.harness/docs/POSITIONING.md
 file	50dc8e5c42e216a0cdb9ae80bb2e847076b7e6c1d637e0787a5cca519c7f030d	.harness/docs/README-STANDARD.md

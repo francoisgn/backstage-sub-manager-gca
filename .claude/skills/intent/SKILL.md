@@ -14,8 +14,6 @@ Request: $ARGUMENTS. Reference: `.harness/docs/METHODOLOGY.md` §2 (otherwise `$
    - `### Error behaviours`: each invalid input, external failure, limit, with the expected result (message, code,
      state kept); "none" must be justified;
    - `### Acceptance criteria`: Given / When / Then, each verifiable by a test;
-   - `### Test plan (TDD)`: the tests written before the code, one per acceptance criterion (level, fixture or
-     simulator, why each is red today); "Not applicable (<reason>)" only for docs or settings;
    - `### Definition of done`: tests (written first, seen red), docs updated, review by another model, compliance if
      the scope requires it, what will be validated on the device;
    - `### Success in production`: the signal that shows the change works for users (metric, log, error rate,
