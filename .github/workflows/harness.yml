@@ -29,7 +29,7 @@ jobs:
     permissions:
       contents: read
       issues: write
-    uses: francoisgn/belayline-agentic-harness/.github/workflows/labels-sync.yml@11fdb27d435ae8087a11b0609efe3e0fb0d78a7e # v0.10.0-dev
+    uses: francoisgn/belayline-agentic-harness/.github/workflows/labels-sync.yml@b4e025a16419123fb398e2db23139d5e261e68ce # v0.10.0-dev
     with:
       apply-aliases: false   # true to rename old labels (e.g. `P1 🔴` → `priority: high`), once the project's workflows and docs use the new names
       # lanes: true   # also create the `lane:` labels (CONVENTIONS.md §Lanes, opt-in; needs a harness version that has this input)
@@ -39,7 +39,7 @@ jobs:
     permissions:
       contents: read
       issues: write
-    uses: francoisgn/belayline-agentic-harness/.github/workflows/issue-hygiene.yml@11fdb27d435ae8087a11b0609efe3e0fb0d78a7e # v0.10.0-dev
+    uses: francoisgn/belayline-agentic-harness/.github/workflows/issue-hygiene.yml@b4e025a16419123fb398e2db23139d5e261e68ce # v0.10.0-dev
 
   pr:
     # Open PRs only: a label set on a merged PR (`ledger: done` by the steward) must not run the hygiene again.
@@ -48,7 +48,7 @@ jobs:
       contents: read
       issues: write
       pull-requests: read
-    uses: francoisgn/belayline-agentic-harness/.github/workflows/pr-hygiene.yml@11fdb27d435ae8087a11b0609efe3e0fb0d78a7e # v0.10.0-dev
+    uses: francoisgn/belayline-agentic-harness/.github/workflows/pr-hygiene.yml@b4e025a16419123fb398e2db23139d5e261e68ce # v0.10.0-dev
     with:
       # Model A (develop → beta → master). Model B (one integration branch): leave empty.
       flow: "beta:develop beta:hotfix/* master:beta master:hotfix/*"
@@ -73,7 +73,7 @@ jobs:
     if: github.event_name == 'push' || github.event_name == 'workflow_dispatch' || (github.event_name == 'schedule' && github.event.schedule == '47 5 * * 1')
     permissions:
       contents: read
-    uses: francoisgn/belayline-agentic-harness/.github/workflows/repo-settings.yml@11fdb27d435ae8087a11b0609efe3e0fb0d78a7e # v0.10.0-dev
+    uses: francoisgn/belayline-agentic-harness/.github/workflows/repo-settings.yml@b4e025a16419123fb398e2db23139d5e261e68ce # v0.10.0-dev
     with:
       apply: ${{ github.event_name != 'schedule' }}
       # require_token: false   # needs a harness version that has this input; settings applied by hand on purpose
@@ -88,21 +88,21 @@ jobs:
       issues: write
       pull-requests: read
       actions: read
-    uses: francoisgn/belayline-agentic-harness/.github/workflows/flow-report.yml@11fdb27d435ae8087a11b0609efe3e0fb0d78a7e # v0.10.0-dev
+    uses: francoisgn/belayline-agentic-harness/.github/workflows/flow-report.yml@b4e025a16419123fb398e2db23139d5e261e68ce # v0.10.0-dev
 
   # Docs + security baseline, if the project does not have it already (otherwise delete these jobs: do not pay twice).
   # docs:
   #   if: github.event_name == 'pull_request' && !contains(fromJSON('["edited", "labeled", "unlabeled", "closed"]'), github.event.action)
   #   permissions:
   #     contents: read
-  #   uses: francoisgn/belayline-agentic-harness/.github/workflows/docs-security.yml@11fdb27d435ae8087a11b0609efe3e0fb0d78a7e # v0.10.0-dev
+  #   uses: francoisgn/belayline-agentic-harness/.github/workflows/docs-security.yml@b4e025a16419123fb398e2db23139d5e261e68ce # v0.10.0-dev
   #   with:
   #     gitleaks: false   # already in the security job
   # security:   # SAST (Semgrep) + SCA (Trivy) + secrets (gitleaks), CI-BUDGET.md §3
   #   if: (github.event_name == 'pull_request' && !contains(fromJSON('["edited", "labeled", "unlabeled", "closed"]'), github.event.action)) || (github.event_name == 'schedule' && github.event.schedule == '47 5 * * 1')
   #   permissions:
   #     contents: read
-  #   uses: francoisgn/belayline-agentic-harness/.github/workflows/security.yml@11fdb27d435ae8087a11b0609efe3e0fb0d78a7e # v0.10.0-dev
+  #   uses: francoisgn/belayline-agentic-harness/.github/workflows/security.yml@b4e025a16419123fb398e2db23139d5e261e68ce # v0.10.0-dev
   #   with:
   #     semgrep-configs: "p/default p/secrets p/github-actions"   # + p/swift, p/python…
 
@@ -112,7 +112,7 @@ jobs:
   #   if: github.event_name == 'pull_request' && !contains(fromJSON('["edited", "labeled", "unlabeled", "closed"]'), github.event.action)
   #   permissions:
   #     contents: read
-  #   uses: francoisgn/belayline-agentic-harness/.github/workflows/rules-check.yml@11fdb27d435ae8087a11b0609efe3e0fb0d78a7e # v0.10.0-dev
+  #   uses: francoisgn/belayline-agentic-harness/.github/workflows/rules-check.yml@b4e025a16419123fb398e2db23139d5e261e68ce # v0.10.0-dev
 
   # AI review service (REVIEW-SERVICE.md): secret ANTHROPIC_API_KEY or CLAUDE_CODE_OAUTH_TOKEN; never required.
   # review:
@@ -122,7 +122,7 @@ jobs:
   #     pull-requests: write
   #     issues: read
   #     id-token: write
-  #   uses: francoisgn/belayline-agentic-harness/.github/workflows/ai-review.yml@11fdb27d435ae8087a11b0609efe3e0fb0d78a7e # v0.10.0-dev
+  #   uses: francoisgn/belayline-agentic-harness/.github/workflows/ai-review.yml@b4e025a16419123fb398e2db23139d5e261e68ce # v0.10.0-dev
   #   secrets:
   #     ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
   #   with:
@@ -141,7 +141,7 @@ jobs:
   #     pull-requests: write
   #     issues: write
   #     id-token: write
-  #   uses: francoisgn/belayline-agentic-harness/.github/workflows/doc-steward.yml@11fdb27d435ae8087a11b0609efe3e0fb0d78a7e # v0.10.0-dev
+  #   uses: francoisgn/belayline-agentic-harness/.github/workflows/doc-steward.yml@b4e025a16419123fb398e2db23139d5e261e68ce # v0.10.0-dev
   #   with:
   #     mode: ${{ github.event_name == 'schedule' && 'audit' || 'merge' }}
   #     model: claude-sonnet-5-5

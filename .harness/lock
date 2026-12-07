@@ -1,7 +1,7 @@
 # Belayline lock: written by scripts/harness-sync.sh, do not edit by hand.
 version	0.10.0-dev
 repo	francoisgn/belayline-agentic-harness
-commit	11fdb27d435ae8087a11b0609efe3e0fb0d78a7e
+commit	b4e025a16419123fb398e2db23139d5e261e68ce
 file	751a91ca36d20e017d84fe11a2d255f888ac2d8eef570ea18aed6b4d22a43353	.claude/agents/adversarial-reviewer.md
 file	9221c532ac59ce323fb27b5b0286144ee5e7e8b896063317dcb022efba1a5c4f	.claude/agents/doc-steward.md
 file	d3769942a8553120ba1a2c5f41f259f57e01239ef3c63dbc40a1c0139e465de8	.claude/agents/flow-monitor.md
@@ -71,6 +71,9 @@ file	a4ba95067677a72a782a88262d04b8770facd337404fda8f25654fc438310460	.harness/d
 file	a889c2b39ce1482cf7c307d5be9309ce60262afeefdd359a744116d4689cbb22	.harness/docs/diagrams/mechanisms.excalidraw
 file	0334eb0216c0281636bf583b534007ccdbb58e6178ba83a1df67bfa403bccf1a	.harness/docs/diagrams/mechanisms.json
 file	00ab4701c6bcc39660f920356144edfe535e91c58fb0084956d337be1c2a8420	.harness/docs/diagrams/mechanisms.svg
+file	679151eaeb0806ad9ca2971b49401b03865e887db95782a3a1136de5c7255cf0	.harness/docs/diagrams/overflow.excalidraw
+file	c6d556e77e99b9f4ccdb2e599a203c05464f18945176895a5a548744d6ca04ae	.harness/docs/diagrams/overflow.json
+file	7dc95d979eeb0b8e57a724164211bb111d23c31db0095d1766c4c4d169925477	.harness/docs/diagrams/overflow.svg
 file	6e8b7fec7501eed96907c9269dd62b3fcefab3633b23f4c36095a381a5b2b561	.harness/docs/diagrams/review-scanning.excalidraw
 file	25818166b436eb7b480d027da12dcb211d798e6ae1cb304c95ae1014c33e31a7	.harness/docs/diagrams/review-scanning.svg
 file	8892974f651e92f326d654c2c40f571902de74bcfd84171373196aafda7cb8e4	.harness/docs/diagrams/run-where.excalidraw
@@ -89,6 +92,8 @@ file	e2979842b6c243c75f62377cd2eae6a0426fa8f0862b30d98d7f7252405908e2	.harness/d
 file	d7f8a34a17fe5de6353c7f962f5977fbd4ab08876f8f5bd8c40bb6c20dbdcd68	.harness/docs/factory/sources/run-when-needed-notes.md
 file	359f2021ca9c84895dec83809107923e9450df784d9661158ce51d6d723a3dd5	.harness/docs/factory/sources/spawn-economics-notes.md
 file	5233b5c078eacb58cc4f7e36da4eeb8a8f2e695a37ee63416e35777a9b0a47f4	.harness/docs/factory/spawn-economics.md
+file	7deb6ccefa14638ed37b3c82029a3353628b5ce89f8a52e0c825e5239a9b652c	.harness/docs/integrations/overflow.labels.json
+file	8a9c37cee05042478d6ce0129527c5ba0c7bed89937d3eb923861a5f6bc881c3	.harness/docs/integrations/overflow.md
 file	eaaf02037790887f19399874dc34072311d1c4da251e97255d5356cf5f36935b	.harness/docs/lessons-inventory.md
 file	9925df1e5ee2854e157518df6631dfc8461ce5d12bd7c29206c5b3aaeccacd0e	.harness/hooks/guard-git.py
 file	a0ae3f883ef49959bb8caaddf0628120620b51db13f28d78736ce1c3988ac9f6	.harness/hooks/pre-commit-secrets.sh
