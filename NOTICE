@@ -1,4 +1,4 @@
-backstage-gca-license-manager (repository backstage-sub-manager-gca)
+backstage-gca-license-manager (repository gcp-backstage-plugins/backstage-gca-license-manager)
 Copyright 2026 The backstage-gca-license-manager authors
 
 This product is licensed under the Apache License, Version 2.0 (see LICENSE).

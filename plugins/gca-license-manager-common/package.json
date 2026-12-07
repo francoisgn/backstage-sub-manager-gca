@@ -6,7 +6,7 @@
   "description": "Isomorphic contracts, permissions and pure engines of the GCA license manager",
   "repository": {
     "type": "git",
-    "url": "https://github.com/francoisgn/backstage-sub-manager-gca",
+    "url": "https://github.com/gcp-backstage-plugins/backstage-gca-license-manager",
     "directory": "plugins/gca-license-manager-common"
   },
   "main": "src/index.ts",

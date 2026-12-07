@@ -6,7 +6,7 @@
   "description": "Extension points and provider contracts of the GCA license manager backend",
   "repository": {
     "type": "git",
-    "url": "https://github.com/francoisgn/backstage-sub-manager-gca",
+    "url": "https://github.com/gcp-backstage-plugins/backstage-gca-license-manager",
     "directory": "plugins/gca-license-manager-node"
   },
   "main": "src/index.ts",
