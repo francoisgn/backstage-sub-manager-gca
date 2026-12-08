@@ -130,7 +130,7 @@ describeWithDatabase('JobRunner (PostgreSQL 16)', () => {
     expect(res?.status).toBe('OK');
   });
 
-  // Review LOT-002 finding 6, gcp-core pin e679b25: the job lock is now a session-level advisory lock on an idle
+  // Review LOT-002 finding 6, gcp-core pin 11f268d: the job lock is now a session-level advisory lock on an idle
   // connection (no open transaction), so `idle_in_transaction_session_timeout` no longer ends it. A lost lock
   // connection (killed backend, proxy timeout) is still reported: the run is recorded FAILED, its summary kept.
   describe('the job lock and its connection', () => {

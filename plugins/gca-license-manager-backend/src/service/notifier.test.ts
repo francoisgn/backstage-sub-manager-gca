@@ -66,7 +66,7 @@ describeWithDatabase('Notifier (PostgreSQL 16)', () => {
     ]);
   });
 
-  // gcp-core pin e679b25: a provider that sends nothing (gcp-core shadow mode, log mode, no reachable recipient)
+  // gcp-core pin 11f268d: a provider that sends nothing (gcp-core shadow mode, log mode, no reachable recipient)
   // answers `skipped`. It is not a delivery: journalled SHADOW_SKIPPED with the reason, never SENT, never retried.
   it('journals a gcp-core `skipped` answer SHADOW_SKIPPED, not SENT', async () => {
     const logger = mockServices.logger.mock();
