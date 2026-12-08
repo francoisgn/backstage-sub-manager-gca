@@ -13,7 +13,8 @@ set -uo pipefail
 # `docs/DECISIONS.md` › `deps.audit`, operator decision of 2026-12-06; this repository's `docs/DECISIONS.md`
 # › `deps.audit`). These node-tar advisories are fixed only in tar >= 8, whose stream API breaks Backstage's URL reader
 # (@backstage/backend-defaults <= 0.20.0-next.1 requires tar ^7). tar stays on ^7.5.24 (root `resolutions`). Only
-# these advisory IDs are ignored (1251785 and 1251786 added on 2026-12-08, same advisory class), the list identical to gcp-core's: any other advisory, tar's included, still fails.
+# these advisory IDs are ignored (1251785 and 1251786 added on 2026-12-08, same advisory class), the list identical to
+# gcp-core's: any other advisory, tar's included, still fails.
 # Remove at the Backstage bump to tar 8.
 tar_accepted=(
   1251052 1251100 1251101 1251102 1251103 1251104 1251105 1251106 1251107 1251110
