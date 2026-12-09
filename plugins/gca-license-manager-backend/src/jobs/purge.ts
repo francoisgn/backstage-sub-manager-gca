@@ -10,6 +10,8 @@
  * once: the last one comes from the notifications journal (SENT, SHADOW_SKIPPED or DISABLED; a FAILED delivery is
  * tried again at the next run). That journal is purged after `retention.notificationsDays`: it must outlast the
  * largest reminder window, else a reminder is sent again (documented in config.d.ts and the example configuration).
+ * A renewal that keeps the license inside the window of the reminder already sent does not repeat it (issue #49; the
+ * renewals come from the `license.renew` audit rows).
  *
  * Shadow mode: a removal stays due at every run; it is reported (notice journalled SHADOW_SKIPPED, `license.unassign`
  * audited dry-run) once per license and reason, then only counted in `shadowSkipped`.
@@ -19,6 +21,7 @@ import {
   expiryReminderDue,
   idleWarningDue,
   lastActivity,
+  LicenseRenewal,
   PurgeLicense,
   purgeReason,
 } from '@gcp-backstage/backstage-plugin-gca-license-manager-common';
@@ -27,6 +30,7 @@ import { Knex } from 'knex';
 import type { ProcurementClient } from '../procurement/client';
 import type { Notifier } from '../service/notifier';
 import type { LicenseRemoval, RemovableLicense } from '../service/removal';
+import { AUDIT_TABLE } from '../service/writes';
 import type { JobFn } from './runner';
 
 export const PURGE_ACTOR = 'system:purge';
@@ -57,6 +61,46 @@ async function lastNotices(
       ...out.get(r.recipient),
       [r.event_type]: new Date(r.last),
     });
+  }
+  return out;
+}
+
+/**
+ * Renewals of the given assignments made since `since` (issue #49), from the `license.renew` audit rows that
+ * `RequestService.renew` appends with the extension: a renewal that keeps the license inside the window of the
+ * reminder already sent does not open it again. Only the renewals after a reminder matter, so `since` is the oldest
+ * last reminder of these licenses; it bounds the scan of the audit log (append-only, never purged) through its
+ * `occurred_at` index.
+ */
+async function renewals(
+  knex: Knex,
+  assignmentIds: number[],
+  since: Date,
+): Promise<Map<number, LicenseRenewal[]>> {
+  const out = new Map<number, LicenseRenewal[]>();
+  if (assignmentIds.length === 0) return out;
+  const rows: {
+    occurred_at: Date;
+    details_json: { assignmentId?: unknown; from?: unknown; to?: unknown };
+  }[] = await knex(AUDIT_TABLE)
+    .where({ action: 'license.renew', dry_run: false })
+    .where('occurred_at', '>', since)
+    .whereRaw(`details_json->>'assignmentId' = ANY(?)`, [
+      assignmentIds.map(String),
+    ])
+    .select('occurred_at', 'details_json');
+  for (const r of rows) {
+    const { assignmentId, from, to } = r.details_json ?? {};
+    if (typeof from !== 'string' || typeof to !== 'string') continue;
+    const id = Number(assignmentId);
+    const renewal = {
+      at: new Date(r.occurred_at),
+      from: new Date(from),
+      to: new Date(to),
+    };
+    if ([renewal.from, renewal.to].some(d => Number.isNaN(d.getTime())))
+      continue;
+    out.set(id, [...(out.get(id) ?? []), renewal]);
   }
   return out;
 }
@@ -103,10 +147,27 @@ export function createPurgeJob(opts: {
 
   async function sendNotices(
     notices: PurgeNotices,
-    kept: { email: string; license: PurgeLicense; activity: Date }[],
+    kept: {
+      id: number;
+      email: string;
+      license: PurgeLicense;
+      activity: Date;
+    }[],
     at: Date,
   ) {
     const last = await lastNotices(opts.knex);
+    let oldestReminder = Infinity;
+    const reminded: number[] = [];
+    for (const k of kept) {
+      const sent = last.get(k.email)?.expiryReminder;
+      if (!sent) continue;
+      reminded.push(k.id);
+      oldestReminder = Math.min(oldestReminder, sent.getTime());
+    }
+    const renewed =
+      notices.expiryReminderDays.length > 0 && reminded.length > 0
+        ? await renewals(opts.knex, reminded, new Date(oldestReminder))
+        : new Map<number, LicenseRenewal[]>();
     let reminders = 0;
     let idleWarnings = 0;
     for (const k of kept) {
@@ -116,6 +177,7 @@ export function createPurgeJob(opts: {
         notices.expiryReminderDays,
         last.get(k.email)?.expiryReminder ?? null,
         k.license.assignedAt,
+        renewed.get(k.id) ?? [],
       );
       if (reminder) {
         await notices.notifier.notify('expiryReminder', {
@@ -182,7 +244,12 @@ export function createPurgeJob(opts: {
       EXPIRED: [],
       UNUSED: [],
     };
-    const kept: { email: string; license: PurgeLicense; activity: Date }[] = [];
+    const kept: {
+      id: number;
+      email: string;
+      license: PurgeLicense;
+      activity: Date;
+    }[] = [];
     for (const a of active) {
       const license: PurgeLicense = {
         assignedAt: new Date(a.assigned_at),
@@ -200,6 +267,7 @@ export function createPurgeJob(opts: {
       );
       if (!reason) {
         kept.push({
+          id: Number(a.id),
           email: a.user_email,
           license,
           activity: lastActivity(

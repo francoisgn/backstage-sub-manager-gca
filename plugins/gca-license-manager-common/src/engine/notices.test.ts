@@ -48,6 +48,73 @@ describe('expiryReminderDue', () => {
     });
   });
 
+  // Issue #49 (review LOT-002 round 2): probe of the review. A 3-month license got its 30-day reminder; renewed with
+  // `7d` at 20 days left, it ends in 27 days and never left the 30-day window: no second 30-day reminder.
+  it('does not repeat a reminder after a renewal that kept the license inside its window', () => {
+    // Day 0 = now - 70 days: assigned for 90 days; reminder at day 60 (30 left); renewed at day 70 (20 left) by 7d.
+    const assignedAt = at(-70);
+    const sentAt = at(-10);
+    const renewal = { at: now, from: at(20), to: at(27) };
+    expect(
+      expiryReminderDue(at(27), now, [30, 7], sentAt, assignedAt, [renewal]),
+    ).toBeNull();
+    // Five days later, still inside the 30-day window: still nothing.
+    const later = at(5);
+    expect(
+      expiryReminderDue(at(27), later, [30, 7], sentAt, assignedAt, [renewal]),
+    ).toBeNull();
+    // The 7-day window of the new end opens: its reminder is due.
+    expect(
+      expiryReminderDue(at(27), at(20), [30, 7], sentAt, assignedAt, [renewal]),
+    ).toEqual({ reminderDays: 7, daysLeft: 7 });
+  });
+
+  it('starts the windows again after a renewal that left the window, even if a later renewal comes back in it', () => {
+    const assignedAt = at(-70);
+    const sentAt = at(-10); // 30-day reminder, old end at(20)
+    // Renewed by 3 months: 110 days left, out of every window.
+    const long = { at: now, from: at(20), to: at(110) };
+    expect(
+      expiryReminderDue(at(110), at(81), [30, 7], sentAt, assignedAt, [long]),
+    ).toEqual({ reminderDays: 30, daysLeft: 29 });
+    // Two renewals: the first left the window (35 days left), the second brought the end back inside it.
+    const out = { at: at(-5), from: at(20), to: at(30) };
+    const back = { at: at(5), from: at(30), to: at(32) };
+    expect(
+      expiryReminderDue(at(32), at(5), [30, 7], sentAt, assignedAt, [
+        out,
+        back,
+      ]),
+    ).toEqual({ reminderDays: 30, daysLeft: 27 });
+    // A renewal landing exactly on the threshold stays inside the window (`left <= threshold`).
+    const edge = { at: now, from: at(20), to: at(30) };
+    expect(
+      expiryReminderDue(at(30), at(1), [30, 7], sentAt, assignedAt, [edge]),
+    ).toBeNull();
+  });
+
+  it('counts the renewals made after the reminder only, and a reminder of this assignment only', () => {
+    // The renewal came before the reminder: the reminder already used the new end, the usual rule applies.
+    const before = { at: at(-12), from: at(15), to: at(20) };
+    expect(
+      expiryReminderDue(at(20), now, [30, 7], at(-9), at(-70), [before]),
+    ).toBeNull();
+    expect(
+      expiryReminderDue(at(20), at(14), [30, 7], at(-9), at(-70), [before]),
+    ).toEqual({ reminderDays: 7, daysLeft: 6 });
+    // The reminder went to a previous license (sent before this assignment): it does not count.
+    const renewal = { at: at(-1), from: at(9), to: at(25) };
+    expect(
+      expiryReminderDue(at(25), now, [30, 7], at(-21), at(-20), [renewal]),
+    ).toEqual({ reminderDays: 30, daysLeft: 25 });
+    // The reminder was a 30-day one sent outside the 7-day window: a renewal inside the 7-day window does not hide
+    // the 7-day reminder.
+    const small = { at: at(-1), from: at(3), to: at(6) };
+    expect(
+      expiryReminderDue(at(6), now, [30, 7], at(-20), at(-70), [small]),
+    ).toEqual({ reminderDays: 7, daysLeft: 6 });
+  });
+
   // Review LOT-002 finding 3: a window already open when the license was assigned is not a reminder (a new 1M or 7d
   // license got the 30-day reminder at the first purge run, right after the licenseAssigned e-mail).
   it('sends no reminder for a window already open at assignment, but the later ones', () => {

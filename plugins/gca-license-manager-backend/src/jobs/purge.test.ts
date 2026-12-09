@@ -313,6 +313,48 @@ describeWithDatabase('purge job (PostgreSQL 16 + simulator)', () => {
       );
     });
 
+    // Issue #49 (review LOT-002 round 2): probe of the review. A 3-month license gets its 30-day reminder, is renewed
+    // with 7d at 20 days left (27 days left): the 30-day reminder is not sent again, the 7-day one comes in its window.
+    it('does not repeat a reminder after a renewal that keeps the license inside its window', async () => {
+      let clock = now;
+      const s = await setup({ notices: true, clock: () => clock });
+      const id = await s.grant('busy.user@example.com', 60, 90);
+      expect(await s.job(ctx)).toMatchObject({ reminders: 1 });
+      clock = new Date(now.getTime() + 10 * DAY);
+      const from = new Date(now.getTime() + 30 * DAY);
+      const to = new Date(now.getTime() + 37 * DAY);
+      await db
+        .knex('license_assignments')
+        .where({ id })
+        .update({ expires_at: to });
+      // The row `RequestService.renew` appends (requests.ts), at the time of the renewal.
+      await db.knex('gca_audit_log').insert({
+        occurred_at: clock,
+        actor: 'busy.user@example.com',
+        action: 'license.renew',
+        target: 'busy.user@example.com',
+        dry_run: false,
+        details_json: {
+          assignmentId: id,
+          from: from.toISOString(),
+          to: to.toISOString(),
+          duration: '7d',
+        },
+      });
+      expect(await s.job(ctx)).not.toHaveProperty('reminders');
+      clock = new Date(now.getTime() + 15 * DAY);
+      expect(await s.job(ctx)).not.toHaveProperty('reminders');
+      clock = new Date(now.getTime() + 30 * DAY);
+      expect(await s.job(ctx)).toMatchObject({ reminders: 1 });
+      const reminders = (await s.journal()).filter(
+        n => n.event_type === 'expiryReminder',
+      );
+      expect(reminders).toHaveLength(2);
+      expect(reminders[1].body_text).toContain(
+        'Your license ends on 2030-04-16.',
+      );
+    });
+
     // Review LOT-002 finding 3: probe of the review, a new 1M license and one purge run.
     it('sends no reminder to a license whose window was already open at assignment', async () => {
       let clock = now;

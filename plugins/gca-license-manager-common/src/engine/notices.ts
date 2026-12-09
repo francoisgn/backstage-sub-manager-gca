@@ -7,11 +7,20 @@
  */
 import { DAY_MS } from './domain';
 
+/** A renewal of the license: when it was made and the planned end it moved (`license.renew` audit row). */
+export interface LicenseRenewal {
+  at: Date;
+  from: Date;
+  to: Date;
+}
+
 /**
  * The reminder whose window the license is in (the smallest threshold not yet passed), unless one was already sent
  * inside that window, or the window was already open when the license was assigned (`assignedAt`: a 1-month license
  * gets no 30-day reminder, the licenseAssigned e-mail gives its end date). A renewal moves the planned end, so the
- * windows, and the reminders, start again.
+ * windows, and the reminders, start again, unless it kept the license inside the window of the reminder already
+ * sent (issue #49: a 30-day reminder, then a `7d` renewal at 20 days left, is not followed by a second 30-day
+ * reminder). `renewals`: the renewals of this license; only those made after `lastSentAt` matter.
  */
 export function expiryReminderDue(
   expiresAt: Date,
@@ -19,6 +28,7 @@ export function expiryReminderDue(
   reminderDays: readonly number[],
   lastSentAt: Date | null,
   assignedAt: Date,
+  renewals: readonly LicenseRenewal[] = [],
 ): { reminderDays: number; daysLeft: number } | null {
   const left = expiresAt.getTime() - now.getTime();
   if (left <= 0) return null;
@@ -29,7 +39,34 @@ export function expiryReminderDue(
   const windowStart = expiresAt.getTime() - threshold * DAY_MS;
   if (windowStart <= assignedAt.getTime()) return null;
   if (lastSentAt && lastSentAt.getTime() >= windowStart) return null;
+  if (
+    lastSentAt &&
+    stayedInWindow(lastSentAt, assignedAt, threshold * DAY_MS, renewals)
+  )
+    return null;
   return { reminderDays: threshold, daysLeft: Math.ceil(left / DAY_MS) };
+}
+
+/**
+ * Whether the license never had more than `window` left since the reminder sent at `sentAt`: it was inside the window
+ * when the reminder went (the planned end then is the `from` of the first later renewal), and no later renewal took
+ * it out. The days left only grow at a renewal, so checking right after each one is enough. Without a later renewal
+ * the planned end did not move and the window start alone decides (the caller's rule).
+ */
+function stayedInWindow(
+  sentAt: Date,
+  assignedAt: Date,
+  window: number,
+  renewals: readonly LicenseRenewal[],
+): boolean {
+  const sent = sentAt.getTime();
+  if (sent < assignedAt.getTime()) return false;
+  const later = renewals
+    .filter(r => r.at.getTime() > sent)
+    .sort((a, b) => a.at.getTime() - b.at.getTime());
+  if (later.length === 0) return false;
+  if (later[0].from.getTime() - sent > window) return false;
+  return later.every(r => r.to.getTime() - r.at.getTime() <= window);
 }
 
 export interface IdleWarningInput {
