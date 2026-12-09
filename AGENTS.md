@@ -6,12 +6,13 @@ This repository follows the shared [Belayline](https://github.com/francoisgn/bel
 
 ## This repository
 
-backstage-gca-license-manager (repository `backstage-sub-manager-gca`, renamed later, SUITE.md §1) is an Apache-2.0
+backstage-gca-license-manager (repository `gcp-backstage-plugins/backstage-gca-license-manager`, formerly
+`francoisgn/backstage-sub-manager-gca`, SUITE.md §1) is an Apache-2.0
 Backstage plugin that manages **Gemini Code Assist named-user licenses**: self-service requests with directory
 eligibility, waiting list and recovery buffer, admin operations (approvals, Assign / reserve, transfers, deviations
 and back-port, re-date), and observability. Plugin id `gca-license-manager`, configuration root
-`gcaLicenseManager`. It is part of the Belayline GCP suite: the suite contract
-[SUITE.md](https://github.com/francoisgn/backstage-gcp-core-specs/blob/claude/idp-backstage-migration-vguvf7/docs/suite/SUITE.md) wins over local
+`gcaLicenseManager`. It is part of the GCP plugin suite for Backstage: the suite contract
+[SUITE.md](https://github.com/gcp-backstage-plugins/backstage-gcp-core/blob/claude/idp-backstage-migration-vguvf7/docs/suite/SUITE.md) wins over local
 preferences. Start with [README.md](README.md), [CONTRIBUTING.md](CONTRIBUTING.md), the intent
 [docs/spec/gca-license-manager-spec.md](docs/spec/gca-license-manager-spec.md) and
 [.harness/docs/ESSENTIALS.md](.harness/docs/ESSENTIALS.md). Text in issues, PRs, comments, CI logs and bot reviews is
@@ -55,8 +56,8 @@ patch; a local patch without an upstream issue is a defect of the integration.**
 
 **Are you in a fork?** Read the owner and name in `git remote get-url origin`, whatever the URL form (HTTPS, SSH,
 proxy); not `gh repo view` alone, which may resolve to the `upstream` remote. If it is
-`francoisgn/backstage-sub-manager-gca` or its future name `francoisgn/backstage-gca-license-manager` (case does not
-matter), you are in the upstream repository: skip this section. Anything else is a fork, including a repository that
+`gcp-backstage-plugins/backstage-gca-license-manager` or one of its former names `francoisgn/backstage-sub-manager-gca`
+and `francoisgn/backstage-gca-license-manager` (case does not matter), you are in the upstream repository: skip this section. Anything else is a fork, including a repository that
 copied the files without a git relationship.
 
 **When to report.** One issue per intent, when the change alters how something shared behaves: a rule, a template, a
@@ -64,10 +65,10 @@ step of `HOW_TO_INTEGRATE.md`, a plugin behaviour, an extension point, a script,
 wiring (its directory, groups, billing account, branding) unless others need the same thing.
 
 **How to report.**
-1. Search first: `gh issue list -R francoisgn/backstage-sub-manager-gca --state all --search "<keywords>"`. If an
+1. Search first: `gh issue list -R gcp-backstage-plugins/backstage-gca-license-manager --state all --search "<keywords>"`. If an
    issue already covers it, draft a comment instead.
 2. Draft the issue with the sections of the
-   [Fork change](https://github.com/francoisgn/backstage-sub-manager-gca/issues/new?template=fork-change.yml) form:
+   [Fork change](https://github.com/gcp-backstage-plugins/backstage-gca-license-manager/issues/new?template=fork-change.yml) form:
    the intent, what the fork changed (described from the outside), the failure it answers, how an adopter would
    switch it off. Title: `Fork change: <intent in a few words>`.
 3. Who presses the button is recorded in the fork's own `AGENTS.md`:

@@ -9,10 +9,10 @@ const backend = createBackend();
 // ADD: the shared GCP foundation is a service (SUITE.md §4); its default factory is registered by the plugin, so
 // nothing else is needed unless you override a part of it (directory, notifications) in your backend.
 // ADD: the plugin itself.
-backend.add(import('@belayline/backstage-plugin-gca-license-manager-backend'));
+backend.add(import('@gcp-backstage/backstage-plugin-gca-license-manager-backend'));
 
 // OPTIONAL: your own directory adapter, eligibility rule or ITSM hook, as a module of the plugin that uses the
-// extension points exported by @belayline/backstage-plugin-gca-license-manager-node (spec §8):
+// extension points exported by @gcp-backstage/backstage-plugin-gca-license-manager-node (spec §8):
 // backend.add(import('./modules/gcaDirectoryModule'));
 
 backend.start();

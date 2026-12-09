@@ -9,7 +9,7 @@ The project is **pre-alpha**: no version is released yet. Once releases exist, t
 
 **In private, never in an issue, a PR or a public discussion.**
 
-- [Open a private report](https://github.com/francoisgn/backstage-sub-manager-gca/security/advisories/new) (the
+- [Open a private report](https://github.com/gcp-backstage-plugins/backstage-gca-license-manager/security/advisories/new) (the
   repository's Security tab, "Report a vulnerability";
   [GitHub docs](https://docs.github.com/en/code-security/security-advisories/guidance-on-reporting-and-writing-information-about-vulnerabilities/privately-reporting-a-security-vulnerability)).
 - Include: the version or the commit, the file concerned, the steps to reproduce, the effect (what an attacker

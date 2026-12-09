@@ -1,0 +1,893 @@
+/**
+ * The user side of the request lifecycle (spec §4, §9.2 `/v1/me/*`, issue #17): status of *My License*, directory
+ * check, escalation, withdrawal, submission, renewal, leaving the waiting list. Every rule is enforced here; the UI
+ * only renders `MeStatus`.
+ *
+ * Behavioural oracle (ADR 0003): internal/service/request.go:45-378 and internal/service/home.go:74-211 at 1cb8855.
+ * Additions of the spec: training attestation, configurable durations, renewal within `policy.renewalWindowDays`.
+ */
+import type { LoggerService } from '@backstage/backend-plugin-api';
+import {
+  allDoneSteps,
+  DAY_MS,
+  DirectoryCheckBody,
+  EligibilityDecision,
+  EscalateBody,
+  evaluateEligibility,
+  GcaConfig,
+  isExternalEmail,
+  lastActivity,
+  MeStatus,
+  newSteps,
+  queuePositions,
+  RenewBody,
+  RequestResult,
+  RequestStatus,
+  StepRequest,
+  stepsFor,
+  userState,
+  validateAnswers,
+  EXTERNAL_ACCOUNT_MESSAGE,
+} from '@gcp-backstage/backstage-plugin-gca-license-manager-common';
+import type {
+  GcaApprovalHook,
+  GcaDirectoryProvider,
+  GcaEligibilityRule,
+} from '@gcp-backstage/backstage-plugin-gca-license-manager-node';
+import { GcpCoreError } from '@gcp-backstage/backstage-plugin-gcp-core-common';
+import type { AuditLog } from '@gcp-backstage/backstage-plugin-gcp-core-node';
+import { Knex } from 'knex';
+import {
+  directoryActivity,
+  DirectoryUnavailableError,
+  lookupWithTimeout,
+} from './directory';
+import {
+  FulfilmentService,
+  FulfilResult,
+  RequestClaimError,
+  SHADOW_FAILURE_MESSAGE,
+} from './fulfilment';
+import type { Notifier } from './notifier';
+import { inPool, lockPool, PoolLockTimeoutError } from './pool';
+import { auditIn } from './writes';
+
+// oracle: internal/service/request.go:145-147
+export const DIRECTORY_UNAVAILABLE_MESSAGE =
+  'The enterprise directory is unavailable. Your request was not sent: please try again in a few minutes.';
+const TECHNICAL_FAILURE_MESSAGE =
+  'A technical error prevented the assignment. Please contact an administrator.';
+/** A directory validation older than this must be done again (oracle: internal/service/request.go:336-338). */
+export const DIRECTORY_CHECK_VALIDITY_MS = 60 * 60 * 1000;
+const HISTORY_ROWS = 10;
+
+const iso = (d: Date | string | null | undefined) =>
+  d ? new Date(d).toISOString() : null;
+const conflict = (message: string, details?: Record<string, unknown>) =>
+  new GcpCoreError('CONFLICT', message, details);
+
+export interface RequestServiceOptions {
+  knex: Knex;
+  config: GcaConfig;
+  fulfilment: FulfilmentService;
+  directory: GcaDirectoryProvider;
+  rules: GcaEligibilityRule[];
+  hooks: GcaApprovalHook[];
+  notifier: Notifier;
+  audit: AuditLog;
+  logger: LoggerService;
+  now?: () => Date;
+}
+
+type Row = Record<string, any>;
+
+export function stepRequest(r: Row): StepRequest {
+  return {
+    origin: r.origin,
+    status: r.status,
+    dirOutcome: r.dir_outcome ?? null,
+    dirReason: r.dir_reason ?? null,
+    escalated: r.escalated_at !== null && r.escalated_at !== undefined,
+    decision: r.decision ?? null,
+    credentialsDone: !!r.credentials_at,
+    licenseDone: !!r.license_at,
+    emailDone: !!r.email_at,
+    failureReason: r.failure_reason ?? null,
+  };
+}
+
+export class RequestService {
+  private readonly knex: Knex;
+  private readonly now: () => Date;
+
+  constructor(private readonly options: RequestServiceOptions) {
+    this.knex = options.knex;
+    this.now = options.now ?? (() => new Date());
+  }
+
+  private get policy() {
+    return this.options.config.policy;
+  }
+
+  private trainingRequired() {
+    return this.policy.eligibility.requireTrainingAttestation;
+  }
+
+  // ------------------------------------------------------------------ status
+
+  async status(email: string, opts: { isAdmin: boolean }): Promise<MeStatus> {
+    const { knex } = this;
+    const now = this.now();
+    const cfg = this.options.config;
+    const active = await knex('license_assignments')
+      .where({ user_email: email })
+      .whereNull('ended_at')
+      .first();
+    const buffer = await knex('buffer_entries')
+      .where({ user_email: email, status: 'PENDING' })
+      .first();
+    const open = await knex('license_requests')
+      .where({ user_email: email })
+      .whereIn('status', [
+        'DRAFT',
+        'DIRECTORY_KO',
+        'PENDING_ADMIN',
+        'QUEUED',
+        'BUFFERED',
+      ])
+      .first();
+    const latest = await knex('license_requests')
+      .where({ user_email: email })
+      .orderBy([
+        { column: 'created_at', order: 'desc' },
+        { column: 'id', order: 'desc' },
+      ])
+      .first();
+    const state = userState({
+      licensed: !!active,
+      buffered: !!buffer,
+      open: open?.status as RequestStatus | undefined,
+      latest: latest?.status as RequestStatus | undefined,
+    });
+
+    const pool = await this.poolCounters();
+    const counts = await knex('license_requests')
+      .where({ user_email: email })
+      .select(
+        knex.raw('count(*)::int as requests'),
+        knex.raw(
+          "count(*) filter (where decision = 'REJECTED')::int as rejections",
+        ),
+      )
+      .first();
+
+    const out: MeStatus = {
+      email,
+      state,
+      shadowMode: opts.isAdmin && cfg.shadowMode,
+      isAdmin: opts.isAdmin,
+      pool,
+      steps: newSteps({ trainingRequired: this.trainingRequired() }),
+      counts: {
+        requests: Number(counts?.requests ?? 0),
+        rejections: Number(counts?.rejections ?? 0),
+      },
+      rejections: [],
+      previousLicenses: [],
+      lastFailure: null,
+      form: {
+        durations: this.policy.durations,
+        defaultDuration: this.policy.defaultDuration,
+        questions: this.policy.questions,
+        trainingRequired: this.trainingRequired(),
+        codeLabel: this.policy.eligibility.codeLabel,
+        renewalWindowDays: this.policy.renewalWindowDays,
+      },
+      links: { ...cfg.links },
+    };
+
+    const shown: Row | undefined =
+      buffer &&
+      (await knex('license_requests').where({ id: buffer.request_id }).first())
+        ? await knex('license_requests')
+            .where({ id: buffer.request_id })
+            .first()
+        : open ??
+          (state === 'REJECTED' || latest?.status === 'FAILED'
+            ? latest
+            : undefined);
+    if (shown) out.request = this.requestView(shown);
+
+    if (active) {
+      const req = active.request_id
+        ? await knex('license_requests')
+            .where({ id: active.request_id })
+            .first()
+        : undefined;
+      out.steps = allDoneSteps(req ? stepRequest(req) : null);
+      const expiresAt = new Date(active.expires_at);
+      const opensAt = new Date(
+        expiresAt.getTime() - this.policy.renewalWindowDays * DAY_MS,
+      );
+      const last = lastActivity({
+        assignedAt: new Date(active.assigned_at),
+        expiresAt,
+        migratedAt: active.migrated_at ? new Date(active.migrated_at) : null,
+        lastUsageAt: active.last_usage_at
+          ? new Date(active.last_usage_at)
+          : null,
+        adminReserved: active.admin_reserved,
+      });
+      out.activeLicense = {
+        assignedAt: iso(active.assigned_at)!,
+        expiresAt: iso(expiresAt)!,
+        lastUsageAt: iso(active.last_usage_at),
+        idleRemovalAt: active.admin_reserved
+          ? null
+          : iso(new Date(last.getTime() + this.policy.unusedDays * DAY_MS)),
+        adminReserved: active.admin_reserved,
+        durationCode: active.duration_code,
+        renewable: now.getTime() >= opensAt.getTime(),
+        renewalOpensAt: opensAt.toISOString(),
+        credentials:
+          req?.credentials_at || cfg.credentials.mode === 'none'
+            ? 'OK'
+            : 'UNKNOWN',
+      };
+      return out;
+    }
+
+    const history = await knex('license_assignments')
+      .where({ user_email: email })
+      .whereNotNull('ended_at')
+      .orderBy('ended_at', 'desc')
+      .limit(HISTORY_ROWS);
+    out.previousLicenses = history.map(h => ({
+      assignedAt: iso(h.assigned_at)!,
+      endedAt: iso(h.ended_at)!,
+      durationCode: h.duration_code,
+      endReason: h.end_reason,
+    }));
+    const rejected = await knex('license_requests')
+      .where({ user_email: email, decision: 'REJECTED' })
+      .orderBy('decided_at', 'desc')
+      .limit(HISTORY_ROWS);
+    out.rejections = rejected.map(r => ({
+      decidedAt: iso(r.decided_at),
+      escalationReason: r.escalation_reason,
+      decidedBy: r.decision_by,
+      reason: r.decision_reason,
+    }));
+
+    if (buffer) {
+      const pending = await knex('buffer_entries')
+        .where({ status: 'PENDING' })
+        .orderBy([{ column: 'created_at' }, { column: 'id' }])
+        .pluck('user_email');
+      out.buffer = {
+        stage: buffer.stage,
+        attempts: buffer.attempts,
+        createdAt: iso(buffer.created_at)!,
+        position: pending.indexOf(email) + 1,
+        total: pending.length,
+      };
+      if (shown)
+        out.steps = stepsFor(stepRequest(shown), buffer, this.stepOpts());
+      return out;
+    }
+    if (open) {
+      out.steps = stepsFor(stepRequest(open), null, this.stepOpts());
+      if (open.status === 'QUEUED') {
+        const waiting = await knex('queue_entries')
+          .where({ status: 'WAITING' })
+          .select('id', 'user_email', 'priority', 'enqueued_at');
+        const { positions, depth } = queuePositions(
+          waiting.map(w => ({
+            id: Number(w.id),
+            userEmail: w.user_email,
+            priority: w.priority,
+            enqueuedAt: new Date(w.enqueued_at),
+          })),
+        );
+        const mine = waiting.find(w => w.user_email === email);
+        out.queue = {
+          position: positions.get(email) ?? depth,
+          total: depth,
+          enqueuedAt: iso(mine?.enqueued_at ?? open.queued_at)!,
+          requestedAt: iso(open.created_at)!,
+        };
+      }
+      return out;
+    }
+    if (latest && (latest.status === 'REJECTED' || latest.status === 'FAILED'))
+      out.steps = stepsFor(stepRequest(latest), null, this.stepOpts());
+    if (latest?.status === 'FAILED')
+      out.lastFailure = /shadow mode/.test(latest.failure_reason ?? '')
+        ? SHADOW_FAILURE_MESSAGE
+        : TECHNICAL_FAILURE_MESSAGE;
+    return out;
+  }
+
+  private stepOpts() {
+    return { trainingRequired: this.trainingRequired() };
+  }
+
+  private requestView(r: Row): NonNullable<MeStatus['request']> {
+    return {
+      id: Number(r.id),
+      status: r.status,
+      createdAt: iso(r.created_at)!,
+      durationCode: r.duration_code,
+      answers: r.form_answers_json ?? {},
+      trainingAck: r.training_ack,
+      dirReasonCode: r.dir_reason_code ?? null,
+      dirReason: r.dir_reason ?? null,
+      dirOutcome: r.dir_outcome ?? null,
+      dirValidUntil:
+        r.dir_outcome === 'OK' && r.dir_checked_at
+          ? new Date(
+              new Date(r.dir_checked_at).getTime() +
+                DIRECTORY_CHECK_VALIDITY_MS,
+            ).toISOString()
+          : null,
+      escalation: r.escalated_at
+        ? {
+            orgUnit: r.escalation_org_unit ?? null,
+            project: r.escalation_project ?? null,
+            reason: r.escalation_reason ?? null,
+          }
+        : null,
+      failureReason: r.failure_reason ?? null,
+    };
+  }
+
+  /** Google counters of the current order minus the live reservations; `null` when Google cannot answer. */
+  async poolCounters(): Promise<MeStatus['pool']> {
+    const current = await this.knex('subscriptions')
+      .where({ is_current: true })
+      .first('id');
+    if (!current) return null;
+    try {
+      const snap = await this.options.fulfilment.poolSnapshot(current.id);
+      const depth = await this.knex('queue_entries')
+        .where({ status: 'WAITING' })
+        .count({ n: '*' })
+        .first();
+      return {
+        assigned: snap.total - snap.available,
+        total: snap.total,
+        effectiveAvailable: snap.effective,
+        exhausted: snap.effective <= 0,
+        nextPosition: Number(depth?.n ?? 0) + 1,
+      };
+    } catch (e) {
+      this.options.logger.warn(
+        `pool counters unavailable: ${
+          e instanceof Error ? e.message : String(e)
+        }`,
+      );
+      return null;
+    }
+  }
+
+  // ------------------------------------------------------------------ directory check
+
+  /** Steps 1-5 (oracle: internal/service/request.go:45-140). */
+  async directoryCheck(
+    email: string,
+    body: DirectoryCheckBody,
+  ): Promise<RequestResult> {
+    await this.ensureCanRequest(email);
+    if (this.trainingRequired() && !body.trainingAck)
+      throw new GcpCoreError(
+        'INVALID_REQUEST',
+        'The required training must be completed first.',
+        { field: 'trainingAck' },
+      );
+    if (!this.policy.durations.some(d => d.code === body.duration))
+      throw new GcpCoreError(
+        'INVALID_REQUEST',
+        'Please select a valid duration.',
+        {
+          field: 'duration',
+        },
+      );
+    const v = validateAnswers(this.policy.questions, body.answers);
+    if (!v.answers)
+      throw new GcpCoreError('INVALID_REQUEST', v.error!, { field: 'answers' });
+
+    const now = this.now();
+    const fields = {
+      training_ack: body.trainingAck,
+      duration_code: body.duration,
+      form_answers_json: JSON.stringify(v.answers),
+      admin_reservation: false,
+      updated_at: now,
+    };
+    const open = await this.knex('license_requests')
+      .where({ user_email: email })
+      .whereIn('status', [
+        'DRAFT',
+        'DIRECTORY_KO',
+        'PENDING_ADMIN',
+        'QUEUED',
+        'BUFFERED',
+      ])
+      .first();
+    let id: number;
+    if (!open) {
+      try {
+        const [row] = await inPool(this.knex, trx =>
+          trx('license_requests')
+            .insert({
+              user_email: email,
+              status: 'DRAFT',
+              origin: 'FORM',
+              ...fields,
+            })
+            .returning('id'),
+        );
+        id = Number(row.id);
+      } catch (e) {
+        if ((e as { code?: string }).code === '23505')
+          throw conflict(
+            'A request is already in progress, please refresh the page.',
+          );
+        throw e;
+      }
+    } else if (open.status === 'DRAFT' || open.status === 'DIRECTORY_KO') {
+      id = Number(open.id);
+    } else {
+      throw conflict('A request is already in progress.', {
+        requestId: Number(open.id),
+      });
+    }
+
+    let outcome: 'OK' | 'FUNCTIONAL_KO' | 'TECHNICAL_KO';
+    let decision: EligibilityDecision = { eligible: true };
+    let account = null;
+    if (isExternalEmail(email, this.policy.accounts.externalEmailSuffix)) {
+      // oracle: internal/service/request.go:92-99 (never auto-approved, no directory dependency)
+      outcome = 'FUNCTIONAL_KO';
+      decision = {
+        eligible: false,
+        reasonCode: 'EXTERNAL_ACCOUNT',
+        message: EXTERNAL_ACCOUNT_MESSAGE,
+      };
+    } else {
+      try {
+        account = await lookupWithTimeout(
+          this.options.directory,
+          email,
+          this.options.config.directory.timeoutMs,
+        );
+        if (
+          account &&
+          directoryActivity(
+            account.status,
+            this.policy.eligibility.allowedAccountStatuses,
+          ) === 'unknown'
+        ) {
+          // Defect class 1: an unknown activity is a finding, never a refusal.
+          this.options.logger.warn(
+            'directory account without a status: check directory.fieldMapping.status',
+          );
+          throw new DirectoryUnavailableError('account status unknown');
+        }
+        decision = await this.eligibility(
+          email,
+          account,
+          v.answers,
+          body.trainingAck,
+        );
+        outcome = decision.eligible ? 'OK' : 'FUNCTIONAL_KO';
+      } catch (e) {
+        if (!(e instanceof DirectoryUnavailableError)) throw e;
+        this.options.logger.warn(
+          `enterprise directory unavailable for ${email}`,
+        );
+        outcome = 'TECHNICAL_KO';
+      }
+    }
+    await inPool(this.knex, trx =>
+      trx('license_requests')
+        .where({ id })
+        .whereIn('status', ['DRAFT', 'DIRECTORY_KO'])
+        .update({
+          ...fields,
+          status: outcome === 'FUNCTIONAL_KO' ? 'DIRECTORY_KO' : 'DRAFT',
+          dir_outcome: outcome,
+          dir_checked_at: now,
+          dir_reason_code: decision.reasonCode ?? null,
+          dir_reason:
+            outcome === 'TECHNICAL_KO'
+              ? DIRECTORY_UNAVAILABLE_MESSAGE
+              : decision.message ?? null,
+          ...(account
+            ? {
+                dir_snapshot_json: JSON.stringify({
+                  status: account.status,
+                  site: account.site,
+                  businessUnit: account.businessUnit,
+                  eligibilityCode: account.eligibilityCode,
+                }),
+              }
+            : {}),
+        }),
+    );
+    if (outcome === 'TECHNICAL_KO')
+      return {
+        requestId: id,
+        outcome: 'DIRECTORY_UNAVAILABLE',
+        message: DIRECTORY_UNAVAILABLE_MESSAGE,
+      };
+    if (outcome === 'FUNCTIONAL_KO')
+      return {
+        requestId: id,
+        outcome: 'DIRECTORY_KO',
+        message:
+          decision.message ?? 'You are not eligible for automatic approval.',
+      };
+    return {
+      requestId: id,
+      outcome: 'DRAFT',
+      message: 'The directory validated your request: you can submit it.',
+    };
+  }
+
+  /**
+   * The eligibility of a current holder on today's directory values, for the directory re-check (spec §7.4): the
+   * same rules as a request, with the training considered attested (it was, at the request).
+   */
+  async recheckEligibility(
+    email: string,
+    account: Awaited<ReturnType<GcaDirectoryProvider['lookupUser']>>,
+  ): Promise<EligibilityDecision> {
+    return this.eligibility(email, account, {}, true);
+  }
+
+  /** Built-in rules, then the adopter's rules by ascending order (spec §8.2). */
+  private async eligibility(
+    email: string,
+    account: Awaited<ReturnType<GcaDirectoryProvider['lookupUser']>>,
+    answers: Record<string, string>,
+    trainingCompleted: boolean,
+  ): Promise<EligibilityDecision> {
+    const code = account?.eligibilityCode?.trim().toLowerCase() ?? '';
+    const allowed =
+      code !== '' &&
+      !!(await this.knex('allowed_eligibility_codes').where({ code }).first());
+    const builtIn = evaluateEligibility(
+      {
+        externalEmailSuffix: this.policy.accounts.externalEmailSuffix,
+        allowedAccountStatuses: this.policy.eligibility.allowedAccountStatuses,
+        codePattern: this.policy.eligibility.codePattern,
+        allowedBusinessUnits: this.policy.eligibility.allowedBusinessUnits,
+        requireTrainingAttestation: this.trainingRequired(),
+      },
+      { email, account, codeAllowed: allowed, trainingCompleted },
+    );
+    if (!builtIn.eligible) return builtIn;
+    for (const rule of this.options.rules) {
+      const d = await rule.evaluate({
+        email,
+        account,
+        formAnswers: answers,
+        trainingCompleted,
+      });
+      if (!d.eligible) return d;
+    }
+    return builtIn;
+  }
+
+  /** oracle: internal/service/request.go:203-215 */
+  private async ensureCanRequest(email: string) {
+    if (
+      await this.knex('license_assignments')
+        .where({ user_email: email })
+        .whereNull('ended_at')
+        .first()
+    )
+      throw conflict('You already hold a Gemini Code Assist license.');
+    if (
+      await this.knex('buffer_entries')
+        .where({ user_email: email, status: 'PENDING' })
+        .first()
+    )
+      throw conflict(
+        'Your previous request is being processed, please come back later.',
+      );
+  }
+
+  private async owned(email: string, id: number): Promise<Row> {
+    const r = await this.knex('license_requests').where({ id }).first();
+    if (!r) throw new GcpCoreError('NOT_FOUND', 'Request not found.');
+    if (r.user_email !== email)
+      throw new GcpCoreError(
+        'FORBIDDEN',
+        'This request belongs to another user.',
+      );
+    return r;
+  }
+
+  // ------------------------------------------------------------------ escalate / withdraw
+
+  /** oracle: internal/service/request.go:264-306 */
+  async escalate(
+    email: string,
+    id: number,
+    body: EscalateBody,
+  ): Promise<RequestResult> {
+    await this.owned(email, id);
+    const now = this.now();
+    const n = await inPool(this.knex, trx =>
+      trx('license_requests')
+        .where({ id, status: 'DIRECTORY_KO' })
+        .update({
+          status: 'PENDING_ADMIN',
+          escalated_at: now,
+          escalation_reason: body.reason,
+          escalation_org_unit: body.orgUnit,
+          escalation_project: body.project,
+          escalation_comment: body.comment || null,
+          updated_at: now,
+        }),
+    );
+    if (n !== 1) throw conflict('This request cannot be escalated anymore.');
+    await this.options.notifier.notify(
+      'requestEscalated',
+      { email, at: now },
+      id,
+    );
+    await this.hook('onEscalated', {
+      requestId: id,
+      userEmail: email,
+      actor: email,
+      reason: body.reason,
+      at: now,
+    });
+    return {
+      requestId: id,
+      outcome: 'PENDING_ADMIN',
+      message: 'Your request was sent to the administrators.',
+    };
+  }
+
+  /** oracle: internal/service/request.go:309-323 */
+  async withdraw(email: string, id: number): Promise<RequestResult> {
+    await this.owned(email, id);
+    const now = this.now();
+    const n = await inPool(this.knex, trx =>
+      trx('license_requests')
+        .where({ id })
+        .whereIn('status', ['DRAFT', 'DIRECTORY_KO'])
+        .update({
+          status: 'ABANDONED',
+          completed_at: now,
+          failure_reason: 'Closed by the user after the directory validation',
+          updated_at: now,
+        }),
+    );
+    if (n !== 1) throw conflict('This request cannot be closed anymore.');
+    return {
+      requestId: id,
+      outcome: 'ABANDONED',
+      message: 'Your request is closed.',
+    };
+  }
+
+  // ------------------------------------------------------------------ submit
+
+  /** Steps 7-9 within the UX budget (oracle: internal/service/request.go:328-342). */
+  async submit(email: string, id: number): Promise<RequestResult> {
+    const r = await this.owned(email, id);
+    if (r.status !== 'DRAFT' || r.dir_outcome !== 'OK')
+      throw conflict(
+        'This request is not ready for submission, please refresh the page.',
+      );
+    if (
+      !r.dir_checked_at ||
+      this.now().getTime() - new Date(r.dir_checked_at).getTime() >
+        DIRECTORY_CHECK_VALIDITY_MS
+    )
+      throw conflict(
+        'The directory validation is too old, please validate again.',
+      );
+    let res: FulfilResult;
+    try {
+      res = await this.options.fulfilment.submit(id, { actor: email });
+    } catch (e) {
+      if (e instanceof RequestClaimError)
+        throw conflict('This request is already being processed.');
+      if (e instanceof PoolLockTimeoutError)
+        throw new GcpCoreError(
+          'LOCKED',
+          'Many requests are being processed: please submit again in a minute.',
+        );
+      throw e;
+    }
+    await this.afterFulfilment(email, res, {});
+    return this.toResult(res);
+  }
+
+  /** Notifications and hooks of a pipeline outcome (oracle: internal/service/notify.go:170-195). */
+  async afterFulfilment(
+    email: string,
+    res: FulfilResult,
+    opts: { approvedBy?: string },
+  ): Promise<void> {
+    const now = this.now();
+    if (res.outcome === 'ASSIGNED') {
+      await this.sendAssigned(res.requestId);
+      await this.hook('onAssigned', {
+        requestId: res.requestId,
+        userEmail: email,
+        actor: opts.approvedBy ?? email,
+        at: now,
+      });
+    } else if (res.outcome === 'QUEUED' && (opts.approvedBy || res.newly)) {
+      await this.options.notifier.notify(
+        opts.approvedBy ? 'requestApproved' : 'queued',
+        {
+          email,
+          at: now,
+          queuePosition: res.queuePosition,
+          actor: opts.approvedBy,
+        },
+        res.requestId,
+      );
+    } else if (res.outcome === 'BUFFERED' && res.newly) {
+      await this.options.notifier.notify(
+        'buffered',
+        { email, at: now, stage: res.bufferStage },
+        res.requestId,
+      );
+    }
+  }
+
+  /** Step 9: the confirmation; `email_at` is set once sent, else the buffer job retries (notify.go:220-241). */
+  async sendAssigned(requestId: number): Promise<boolean> {
+    const req = await this.knex('license_requests')
+      .where({ id: requestId })
+      .first();
+    if (!req?.assignment_id) return false;
+    const a = await this.knex('license_assignments')
+      .where({ id: req.assignment_id })
+      .first();
+    if (!a || a.ended_at) return false;
+    const label = this.policy.durations.find(
+      d => d.code === a.duration_code,
+    )?.label;
+    const status = await this.options.notifier.notify(
+      a.admin_reserved ? 'licenseReserved' : 'licenseAssigned',
+      {
+        email: req.user_email,
+        at: this.now(),
+        expiresAt: new Date(a.expires_at),
+        durationLabel: label,
+        unusedDays: a.admin_reserved ? undefined : this.policy.unusedDays,
+        actor: a.assigned_by ?? undefined,
+      },
+      requestId,
+    );
+    // A disabled event or shadow mode is final: nothing to retry.
+    if (status === 'FAILED') return false;
+    await this.knex('license_requests')
+      .where({ id: requestId })
+      .update({ email_at: this.now() });
+    return true;
+  }
+
+  private toResult(res: FulfilResult): RequestResult {
+    return {
+      requestId: res.requestId,
+      outcome: res.outcome,
+      message: res.message,
+      ...(res.queuePosition !== undefined
+        ? { queuePosition: res.queuePosition, queueTotal: res.queueTotal }
+        : {}),
+    };
+  }
+
+  // ------------------------------------------------------------------ renew / leave queue
+
+  /** spec §4.3 *Active*: renew within `policy.renewalWindowDays` before the planned end; the new period starts there. */
+  async renew(email: string, body: RenewBody): Promise<RequestResult> {
+    const a = await this.knex('license_assignments')
+      .where({ user_email: email })
+      .whereNull('ended_at')
+      .first();
+    if (!a) throw conflict('You do not hold an active license.');
+    const code = body.duration ?? a.duration_code;
+    const duration = this.policy.durations.find(d => d.code === code);
+    if (!duration)
+      throw new GcpCoreError(
+        'INVALID_REQUEST',
+        'Please select a valid duration.',
+        { field: 'duration' },
+      );
+    const now = this.now();
+    const expiresAt = new Date(a.expires_at);
+    const opensAt =
+      expiresAt.getTime() - this.policy.renewalWindowDays * DAY_MS;
+    if (now.getTime() < opensAt)
+      throw conflict(
+        `Renewal opens on ${new Date(opensAt).toISOString().slice(0, 10)}.`,
+      );
+    const next = new Date(expiresAt.getTime() + duration.days * DAY_MS);
+    // The extension and its audit row commit together (defect class 2).
+    await inPool(this.knex, async trx => {
+      const n = await trx('license_assignments')
+        .where({ id: a.id, expires_at: a.expires_at })
+        .whereNull('ended_at')
+        .update({ expires_at: next, duration_code: code });
+      if (n !== 1)
+        throw conflict(
+          'The license changed meanwhile, please refresh the page.',
+        );
+      await auditIn(trx).append({
+        actor: email,
+        action: 'license.renew',
+        target: email,
+        dryRun: false,
+        details: {
+          assignmentId: Number(a.id),
+          from: expiresAt.toISOString(),
+          to: next.toISOString(),
+          duration: code,
+        },
+      });
+    });
+    return {
+      requestId: Number(a.request_id ?? 0),
+      outcome: 'RENEWED',
+      message: `Your license now ends on ${next.toISOString().slice(0, 10)}.`,
+    };
+  }
+
+  /** oracle: internal/service/request.go:345-363 */
+  async leaveQueue(email: string): Promise<RequestResult> {
+    const now = this.now();
+    return this.knex.transaction(async trx => {
+      await lockPool(trx);
+      const req = await trx('license_requests')
+        .where({ user_email: email, status: 'QUEUED' })
+        .forUpdate()
+        .first();
+      if (!req) throw conflict('You are not in the waiting list.');
+      await trx('queue_entries')
+        .where({ request_id: req.id, status: 'WAITING' })
+        .update({ status: 'LEFT', left_at: now });
+      await trx('license_requests')
+        .where({ id: req.id, status: 'QUEUED' })
+        .update({
+          status: 'ABANDONED',
+          completed_at: now,
+          failure_reason: 'Left the waiting list',
+          updated_at: now,
+        });
+      return {
+        requestId: Number(req.id),
+        outcome: 'LEFT_QUEUE' as const,
+        message: 'You left the waiting list.',
+      };
+    });
+  }
+
+  private async hook(
+    name: 'onEscalated' | 'onAssigned',
+    event: Parameters<NonNullable<GcaApprovalHook['onAssigned']>>[0],
+  ) {
+    for (const h of this.options.hooks) {
+      try {
+        await h[name]?.(event);
+      } catch (e) {
+        this.options.logger.warn(
+          `approval hook ${h.id}.${name} failed: ${
+            e instanceof Error ? e.message : String(e)
+          }`,
+        );
+      }
+    }
+  }
+}

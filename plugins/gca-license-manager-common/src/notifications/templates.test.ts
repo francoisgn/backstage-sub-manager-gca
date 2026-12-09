@@ -1,0 +1,92 @@
+import { GCA_EVENTS, renderNotification } from './templates';
+
+const at = new Date('2030-03-10T09:00:00Z');
+
+// spec §8.5, §10 `notifications.events`; fork-lessons-brief §6 (user guide in every footer); oracle: internal/service/notify.go
+describe('notification templates', () => {
+  it('renders every event of spec §10 with a subject and a body', () => {
+    for (const event of GCA_EVENTS) {
+      const r = renderNotification(
+        event,
+        { email: 'jane.doe@example.com', at },
+        { userGuide: '' },
+      );
+      expect(r.subject).not.toBe('');
+      expect(r.text).toContain('Hello');
+    }
+  });
+
+  it('ends every user e-mail with the user guide link, and hides an empty link', () => {
+    const withLink = renderNotification(
+      'licenseAssigned',
+      {
+        email: 'a@example.com',
+        at,
+        expiresAt: at,
+        durationLabel: '1 month',
+        unusedDays: 7,
+      },
+      { userGuide: 'https://docs.portal.test/gca' },
+    );
+    expect(withLink.text).toMatch(
+      /User guide: https:\/\/docs\.portal\.test\/gca\s*$/,
+    );
+    const without = renderNotification(
+      'licenseAssigned',
+      { email: 'a@example.com', at },
+      { userGuide: '' },
+    );
+    expect(without.text).not.toMatch(/User guide/);
+  });
+
+  it('names the reason of a removal and the queue position of a displaced user', () => {
+    expect(
+      renderNotification(
+        'removedUnused',
+        { email: 'a@example.com', at, unusedDays: 7 },
+        { userGuide: '' },
+      ).text,
+    ).toContain('not used for the last 7 days');
+    const sub = renderNotification(
+      'removedSubscription',
+      { email: 'a@example.com', at, queuePosition: 3 },
+      { userGuide: '' },
+    );
+    expect(sub.subject).toMatch(/waiting list/);
+    expect(sub.text).toContain('#3');
+  });
+
+  it('says who approved or reserved (assigned-by on every path)', () => {
+    expect(
+      renderNotification(
+        'requestApproved',
+        { email: 'a@example.com', at, actor: 'admin@example.com' },
+        { userGuide: '' },
+      ).text,
+    ).toContain('admin@example.com');
+    expect(
+      renderNotification(
+        'licenseReserved',
+        { email: 'a@example.com', at, actor: 'admin@example.com' },
+        { userGuide: '' },
+      ).text,
+    ).toContain('admin@example.com');
+  });
+
+  it('gives the rejection reason and the expiry reminder date', () => {
+    expect(
+      renderNotification(
+        'requestRejected',
+        { email: 'a@example.com', at, reason: 'Not this quarter' },
+        { userGuide: '' },
+      ).text,
+    ).toContain('Not this quarter');
+    expect(
+      renderNotification(
+        'expiryReminder',
+        { email: 'a@example.com', at, expiresAt: at, daysLeft: 7 },
+        { userGuide: '' },
+      ).text,
+    ).toContain('2030-03-10');
+  });
+});

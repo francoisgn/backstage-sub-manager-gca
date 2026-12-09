@@ -62,8 +62,11 @@ Read only. Record a source for each fact (file, command output, or "told by the 
 
 **Do**: copy the `gcaLicenseManager` block of [`templates/app-config.example.yaml`](templates/app-config.example.yaml)
 into the adopter's `app-config.yaml` (or a production overlay), keep `shadowMode: true`, set `gcp.mode: live`, the
-billing account from an environment variable, the directory and credentials modes, the links (absolute `https`, empty
-= hidden; placeholder domains refuse to start in production). Every key is commented in the template.
+billing account from an environment variable, the directory mode (`gcp-core` reads the directory configured in the
+`gcpCore` block; `directory.fieldMapping` names its attributes) and the credentials mode with its `groups`, the links (absolute `https`, empty
+= hidden; placeholder domains refuse to start in production), the `retention` days of the operational tables, and the `jobs` schedules only where the built-in ones
+do not suit (every job runs once at a time across replicas; *Run now* needs `gca.superadmin.jobs.trigger`). Every key
+is commented in the template.
 
 **Stop and ask the operator if**: an eligibility rule, a duration list or a link is not known.
 
@@ -79,22 +82,38 @@ owners refuse a MANAGER membership for the backend identity.
 
 ## Phase 4. Wire the packages
 
-**Do**: add `@belayline/backstage-plugin-gca-license-manager-backend` to `packages/backend` and wire it as in
-[`templates/backend-wiring.ts`](templates/backend-wiring.ts); add `@belayline/backstage-plugin-gca-license-manager` to
-`packages/app` as in [`templates/frontend-wiring.tsx`](templates/frontend-wiring.tsx). Until npm publication the
-packages are consumed from git (SUITE.md §2). `🚧 Planned`: the exact install commands land with the first release.
+**Do**: add `@gcp-backstage/backstage-plugin-gca-license-manager-backend` to `packages/backend` and wire it as in
+[`templates/backend-wiring.ts`](templates/backend-wiring.ts); add `@gcp-backstage/backstage-plugin-gca-license-manager` to
+`packages/app` as in [`templates/frontend-wiring.tsx`](templates/frontend-wiring.tsx): the *My License* page is served
+at `/gca-licenses` (another path through the page extension's `path` setting in the new frontend system, or the
+route you choose in the legacy one). Until npm publication the
+packages are consumed from git (SUITE.md §2). They depend on `@gcp-backstage/backstage-plugin-gcp-core-common`,
+`-node` (backend) and `-react` (frontend) pinned by commit: copy their three lines from the `resolutions` of this
+repository's root `package.json` into the `resolutions` of your root `package.json`, so that Yarn resolves them to the
+same commit. The backend needs PostgreSQL (it refuses SQLite at start) and runs its migrations on start. Each job
+holds a session-level advisory lock on one pool connection for the whole run (no open transaction, so
+`idle_in_transaction_session_timeout` does not end it): size the pool for it. If that connection is lost during a run
+(killed backend, a proxy or firewall that closes idle connections), the job may run twice at once across replicas;
+such a run is recorded `FAILED` ("job lock was lost") in the `job_runs` table.
+`🚧 Planned`: the exact install commands land with the first release.
 
 ## Phase 5. Verify
 
 - `GET /api/gca-license-manager/v1/health` answers `200` without credentials.
-- An admin sees the *Shadow mode* badge (`🚧 Planned`, LOT-002).
+- A signed-in user (with `gca.license.self.read`) gets `200` from `GET /api/gca-license-manager/v1/me/status`;
+  their catalog `User` entity needs `spec.profile.email` (the license key is that e-mail, lowercased).
+- An admin sees the *Shadow mode* badge on the *My license* page while `shadowMode` is on (`GET /v1/me/status`
+  reports it to administrators only, so other users never see it).
 - The subscriptions history lists the GCA orders of the billing account, and only them (`🚧 Planned`, LOT-004).
 - The deviations list matches what the current tool shows (`🚧 Planned`, LOT-003).
 
 ## Phase 6. Leave shadow mode
 
-**Do**, only on the operator's written decision: stop the previous tool's writes, set `shadowMode: false`, watch the
-next `purge` summary, the open deviations and the buffer.
+**Do**, only on the operator's written decision: stop the previous tool's writes, set `shadowMode: false` (an absent key
+keeps shadow mode on; a value other than `true` / `false`, also as a string, stops the start; `false` with a simulated
+`gcp.mode` or `credentials.mode` stops the start too), watch the next `purge` summary (`reclaimAborted` means more
+than `policy.reclaimMaxShare` of the licenses looked idle: check the usage source before raising it), the open
+deviations and the buffer.
 
 ## Phase 7. Report upstream
 

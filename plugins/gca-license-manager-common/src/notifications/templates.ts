@@ -1,0 +1,183 @@
+/**
+ * Plain-text templates of the user notifications (spec §8.5; events of spec §10 `notifications.events`). Every e-mail
+ * ends with the user guide link, hidden when the link is empty (fork-lessons-brief §6). The texts follow the oracle's
+ * e-mails (oracle: internal/service/notify.go:170-297 at 1cb8855), without a company name.
+ */
+
+export const GCA_EVENTS = [
+  'requestEscalated',
+  'requestApproved',
+  'requestRejected',
+  'licenseAssigned',
+  'queued',
+  'buffered',
+  'idleWarning',
+  'expiryReminder',
+  'removedUnused',
+  'removedExpired',
+  'removedAdmin',
+  'removedSubscription',
+  'licenseReserved',
+] as const;
+export type GcaEvent = (typeof GCA_EVENTS)[number];
+
+export interface NotificationVars {
+  email: string;
+  at: Date;
+  /** The administrator who approved, reserved or removed (assigned-by on every path). */
+  actor?: string;
+  reason?: string;
+  expiresAt?: Date;
+  durationLabel?: string;
+  unusedDays?: number;
+  daysLeft?: number;
+  idleRemovalAt?: Date;
+  queuePosition?: number;
+  stage?: string;
+}
+
+const day = (d?: Date) => (d ? d.toISOString().slice(0, 10) : '');
+
+function body(event: GcaEvent, v: NotificationVars): [string, string[]] {
+  switch (event) {
+    case 'requestEscalated':
+      return [
+        'Your Gemini Code Assist request is under review',
+        [
+          'Your request was sent to the license administrators with your justification.',
+          'You will receive an e-mail when they decide.',
+        ],
+      ];
+    case 'requestApproved':
+      return [
+        'Your Gemini Code Assist request is approved',
+        [
+          `Your request was approved${v.actor ? ` by ${v.actor}` : ''}.`,
+          v.queuePosition
+            ? `The license pool is full: you are #${v.queuePosition} in the waiting list.`
+            : 'The license is being assigned.',
+        ],
+      ];
+    case 'requestRejected':
+      return [
+        'Your Gemini Code Assist request was rejected',
+        [
+          `Your request was rejected${v.actor ? ` by ${v.actor}` : ''}.`,
+          `Reason: ${v.reason ?? ''}`,
+          'You can submit a new request from the portal.',
+        ],
+      ];
+    case 'licenseAssigned':
+      return [
+        'Your Gemini Code Assist license is active',
+        [
+          'Your Gemini Code Assist license is active.',
+          v.durationLabel ? `Duration: ${v.durationLabel}.` : '',
+          v.expiresAt ? `Planned end: ${day(v.expiresAt)}.` : '',
+          v.actor ? `Provided by: ${v.actor}.` : '',
+          v.unusedDays
+            ? `A license not used for ${v.unusedDays} days is removed and goes back to the pool.`
+            : '',
+        ],
+      ];
+    case 'licenseReserved':
+      return [
+        'A Gemini Code Assist license is reserved for you',
+        [
+          `${v.actor ?? 'An administrator'} reserved a license for you.`,
+          'It is not removed for inactivity; it ends at its planned end date.',
+          v.expiresAt ? `Planned end: ${day(v.expiresAt)}.` : '',
+        ],
+      ];
+    case 'queued':
+      return [
+        'You are in the Gemini Code Assist waiting list',
+        [
+          `The license pool is exhausted. Your request is validated and you are #${
+            v.queuePosition ?? '?'
+          } in the waiting list.`,
+          'You will receive an e-mail when a license is assigned to you.',
+        ],
+      ];
+    case 'buffered':
+      return [
+        'Your Gemini Code Assist request is delayed',
+        [
+          `Google did not answer in time (${
+            v.stage === 'CREDENTIALS'
+              ? 'cloud credentials'
+              : 'license assignment'
+          }). Your request keeps its seat and is retried automatically.`,
+        ],
+      ];
+    case 'idleWarning':
+      return [
+        'Your Gemini Code Assist license is unused',
+        [
+          'Your Gemini Code Assist license has not been used recently.',
+          `Without usage it is removed on ${day(v.idleRemovalAt)}.`,
+        ],
+      ];
+    case 'expiryReminder':
+      return [
+        `Your Gemini Code Assist license ends in ${v.daysLeft ?? ''} days`,
+        [
+          `Your license ends on ${day(v.expiresAt)}.`,
+          'You can renew it from the portal before that date.',
+        ],
+      ];
+    case 'removedUnused':
+      return [
+        'Your Gemini Code Assist license was removed',
+        [
+          `Your license was removed: it was not used for the last ${
+            v.unusedDays ?? ''
+          } days.`,
+          'You can submit a new request from the portal.',
+        ],
+      ];
+    case 'removedExpired':
+      return [
+        'Your Gemini Code Assist license was removed',
+        [
+          'Your license was removed: the requested duration has elapsed.',
+          'You can submit a new request from the portal.',
+        ],
+      ];
+    case 'removedAdmin':
+      return [
+        'Your Gemini Code Assist license was removed',
+        [
+          `Your license was removed by ${v.actor ?? 'an administrator'}.`,
+          v.reason ? `Reason: ${v.reason}` : '',
+        ],
+      ];
+    case 'removedSubscription':
+      return [
+        'Your Gemini Code Assist license was not renewed: you are in the waiting list',
+        [
+          'The new subscription has fewer seats than the previous one; the seats went to the licenses reserved by an administrator first, then to the most recent users.',
+          `You are #${v.queuePosition ?? '?'} in the waiting list.`,
+        ],
+      ];
+    default:
+      throw new Error(`unknown event ${String(event)}`);
+  }
+}
+
+/** Subject and text of a notification; `links.userGuide` empty = no footer link. */
+export function renderNotification(
+  event: GcaEvent,
+  vars: NotificationVars,
+  links: { userGuide: string },
+): { subject: string; text: string } {
+  const [subject, lines] = body(event, vars);
+  const text = [`Hello,`, '', ...lines.filter(l => l !== ''), '']
+    .concat(
+      links.userGuide.trim() !== ''
+        ? ['--', `User guide: ${links.userGuide.trim()}`]
+        : [],
+    )
+    .join('\n');
+  return { subject, text };
+}

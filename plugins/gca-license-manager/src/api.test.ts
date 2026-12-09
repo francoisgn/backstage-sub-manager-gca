@@ -1,0 +1,100 @@
+import { GcaApiError, GcaLicenseManagerClient } from './api';
+
+function client(response: () => Promise<Response>) {
+  const fetch = jest.fn(async (_url: string, _init?: RequestInit) =>
+    response(),
+  );
+  const c = new GcaLicenseManagerClient({
+    discoveryApi: {
+      getBaseUrl: async (id: string) => `http://backstage.test/api/${id}`,
+    },
+    fetchApi: { fetch } as any,
+  });
+  return { c, fetch };
+}
+
+const json = (status: number, body: unknown) =>
+  new Response(JSON.stringify(body), {
+    status,
+    headers: { 'content-type': 'application/json' },
+  });
+
+describe('GcaLicenseManagerClient', () => {
+  it('reads the status of the signed-in user', async () => {
+    const { c, fetch } = client(async () => json(200, { state: 'ACTIVE' }));
+    expect(await c.getStatus()).toEqual({ state: 'ACTIVE' });
+    expect(fetch).toHaveBeenCalledWith(
+      'http://backstage.test/api/gca-license-manager/v1/me/status',
+      undefined,
+    );
+  });
+
+  it('sends each action to its route, with a JSON body when it has one', async () => {
+    const { c, fetch } = client(async () =>
+      json(200, { requestId: 4, outcome: 'ABANDONED', message: '' }),
+    );
+    await c.withdraw(4);
+    await c.leaveQueue();
+    await c.renew({ duration: '3M' });
+    expect(fetch.mock.calls.map(([url, init]) => [url, init?.method])).toEqual([
+      [
+        'http://backstage.test/api/gca-license-manager/v1/me/requests/4/withdraw',
+        'POST',
+      ],
+      ['http://backstage.test/api/gca-license-manager/v1/me/queue', 'DELETE'],
+      ['http://backstage.test/api/gca-license-manager/v1/me/renew', 'POST'],
+    ]);
+    expect(fetch.mock.calls[2][1]).toMatchObject({
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ duration: '3M' }),
+    });
+  });
+
+  it('sends the request steps to their routes', async () => {
+    const { c, fetch } = client(async () =>
+      json(200, { requestId: 4, outcome: 'DRAFT', message: '' }),
+    );
+    await c.createRequest({ trainingAck: true, duration: '1M', answers: {} });
+    await c.submit(4);
+    await c.escalate(4, {
+      orgUnit: 'Platform',
+      project: 'Billing',
+      reason: 'I maintain it.',
+    });
+    expect(fetch.mock.calls.map(([url, init]) => [url, init?.method])).toEqual([
+      ['http://backstage.test/api/gca-license-manager/v1/me/requests', 'POST'],
+      [
+        'http://backstage.test/api/gca-license-manager/v1/me/requests/4/submit',
+        'POST',
+      ],
+      [
+        'http://backstage.test/api/gca-license-manager/v1/me/requests/4/escalate',
+        'POST',
+      ],
+    ]);
+    expect(fetch.mock.calls[0][1]?.body).toBe(
+      JSON.stringify({ trainingAck: true, duration: '1M', answers: {} }),
+    );
+  });
+
+  it('surfaces the error code of the envelope, or the HTTP status', async () => {
+    const { c } = client(async () =>
+      json(409, { error: { code: 'CONFLICT', message: 'Already open' } }),
+    );
+    await expect(c.getStatus()).rejects.toEqual(
+      new GcaApiError('CONFLICT', 'Already open', 409),
+    );
+    const bare = client(async () => new Response('oops', { status: 502 }));
+    await expect(bare.c.getStatus()).rejects.toMatchObject({
+      code: 'HTTP_502',
+      status: 502,
+    });
+  });
+
+  it('reports a network failure as NETWORK', async () => {
+    const { c } = client(async () => {
+      throw new TypeError('Failed to fetch');
+    });
+    await expect(c.getStatus()).rejects.toMatchObject({ code: 'NETWORK' });
+  });
+});

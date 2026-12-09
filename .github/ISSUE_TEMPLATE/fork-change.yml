@@ -12,7 +12,7 @@ body:
     id: intent
     attributes:
       label: Intent
-      description: What should change in backstage-sub-manager-gca, and why. One or two sentences.
+      description: What should change in backstage-gca-license-manager, and why. One or two sentences.
     validations:
       required: true
   - type: textarea

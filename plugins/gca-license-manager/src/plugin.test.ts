@@ -1,4 +1,8 @@
-import defaultExport, { gcaLicenseManagerLegacyPlugin } from './index';
+import defaultExport, {
+  gcaLicenseManagerApiRef,
+  gcaLicenseManagerLegacyPlugin,
+  GcaLicenseManagerPage,
+} from './index';
 import { gcaLicenseManagerPlugin } from './plugin';
 
 describe('gca-license-manager frontend plugin', () => {
@@ -9,5 +13,13 @@ describe('gca-license-manager frontend plugin', () => {
 
   it('also exports a legacy plugin with the same id', () => {
     expect(gcaLicenseManagerLegacyPlugin.getId()).toBe('gca-license-manager');
+  });
+
+  it('provides the REST client and the My License page in both frontend systems', () => {
+    expect(gcaLicenseManagerPlugin.routes.root).toBeDefined();
+    expect(
+      [...gcaLicenseManagerLegacyPlugin.getApis()].map(f => f.api.id),
+    ).toEqual([gcaLicenseManagerApiRef.id]);
+    expect(GcaLicenseManagerPage).toBeDefined();
   });
 });

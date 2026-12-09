@@ -1,0 +1,288 @@
+/**
+ * `purge` job (spec §7.4, hourly): removes the licenses whose duration elapsed (EXPIRED) and those without usage for
+ * `policy.unusedDays` (UNUSED, never an admin reservation). The dates come from the database only; Google (and the
+ * optional usage provider) only give the last usage. Freed seats serve the queue.
+ *
+ * Behavioural oracle (ADR 0003): internal/service/purge.go:22-98 at 1cb8855.
+ *
+ * Notices (spec §7.4, issue #25; the oracle sends none): the removed users are told why, and the licenses kept get
+ * the expiry reminders and the idle warning (engines `expiryReminderDue`, `idleWarningDue`). Each notice is sent
+ * once: the last one comes from the notifications journal (SENT, SHADOW_SKIPPED or DISABLED; a FAILED delivery is
+ * tried again at the next run). That journal is purged after `retention.notificationsDays`: it must outlast the
+ * largest reminder window, else a reminder is sent again (documented in config.d.ts and the example configuration).
+ *
+ * Shadow mode: a removal stays due at every run; it is reported (notice journalled SHADOW_SKIPPED, `license.unassign`
+ * audited dry-run) once per license and reason, then only counted in `shadowSkipped`.
+ */
+import {
+  DAY_MS,
+  expiryReminderDue,
+  idleWarningDue,
+  lastActivity,
+  PurgeLicense,
+  purgeReason,
+} from '@gcp-backstage/backstage-plugin-gca-license-manager-common';
+import type { GcaUsageProvider } from '@gcp-backstage/backstage-plugin-gca-license-manager-node';
+import { Knex } from 'knex';
+import type { ProcurementClient } from '../procurement/client';
+import type { Notifier } from '../service/notifier';
+import type { LicenseRemoval, RemovableLicense } from '../service/removal';
+import type { JobFn } from './runner';
+
+export const PURGE_ACTOR = 'system:purge';
+
+export interface PurgeNotices {
+  notifier: Pick<Notifier, 'notify'>;
+  /** `policy.idleWarningDays` (0 switches the warning off). */
+  idleWarningDays: number;
+  /** `policy.expiryReminderDays` (empty switches the reminders off). */
+  expiryReminderDays: number[];
+}
+
+type NoticeEvent = 'expiryReminder' | 'idleWarning';
+
+/** Last notice of each kind journalled per recipient; a FAILED delivery does not count. */
+async function lastNotices(
+  knex: Knex,
+): Promise<Map<string, Partial<Record<NoticeEvent, Date>>>> {
+  const rows: { recipient: string; event_type: NoticeEvent; last: Date }[] =
+    await knex('notifications')
+      .whereIn('event_type', ['expiryReminder', 'idleWarning'])
+      .whereIn('status', ['SENT', 'SHADOW_SKIPPED', 'DISABLED'])
+      .groupBy('recipient', 'event_type')
+      .select('recipient', 'event_type', knex.raw('max(created_at) as last'));
+  const out = new Map<string, Partial<Record<NoticeEvent, Date>>>();
+  for (const r of rows) {
+    out.set(r.recipient, {
+      ...out.get(r.recipient),
+      [r.event_type]: new Date(r.last),
+    });
+  }
+  return out;
+}
+
+const REMOVAL_EVENTS = {
+  EXPIRED: 'removedExpired',
+  UNUSED: 'removedUnused',
+} as const;
+
+/** Last removal notice journalled per event and recipient (`<event> <email>` → epoch ms), whatever its status. */
+async function lastRemovalNotices(
+  knex: Knex,
+  emails: string[],
+): Promise<Map<string, number>> {
+  if (emails.length === 0) return new Map();
+  const rows: { recipient: string; event_type: string; last: Date }[] =
+    await knex('notifications')
+      .whereIn('event_type', Object.values(REMOVAL_EVENTS))
+      .whereIn('recipient', emails)
+      .groupBy('recipient', 'event_type')
+      .select('recipient', 'event_type', knex.raw('max(created_at) as last'));
+  return new Map(
+    rows.map(r => [
+      `${r.event_type} ${r.recipient}`,
+      new Date(r.last).getTime(),
+    ]),
+  );
+}
+
+export function createPurgeJob(opts: {
+  knex: Knex;
+  procurement: ProcurementClient;
+  removal: LicenseRemoval;
+  unusedDays: number;
+  /** Share of the active licenses one run may reclaim for inactivity (`policy.reclaimMaxShare`). */
+  reclaimMaxShare?: number;
+  usageProvider?: GcaUsageProvider;
+  now?: () => Date;
+  onSeatsFreed?: () => void;
+  /** Without it the job sends no notice. */
+  notices?: PurgeNotices;
+}): JobFn {
+  const now = opts.now ?? (() => new Date());
+
+  async function sendNotices(
+    notices: PurgeNotices,
+    kept: { email: string; license: PurgeLicense; activity: Date }[],
+    at: Date,
+  ) {
+    const last = await lastNotices(opts.knex);
+    let reminders = 0;
+    let idleWarnings = 0;
+    for (const k of kept) {
+      const reminder = expiryReminderDue(
+        k.license.expiresAt,
+        at,
+        notices.expiryReminderDays,
+        last.get(k.email)?.expiryReminder ?? null,
+        k.license.assignedAt,
+      );
+      if (reminder) {
+        await notices.notifier.notify('expiryReminder', {
+          email: k.email,
+          at,
+          expiresAt: k.license.expiresAt,
+          daysLeft: reminder.daysLeft,
+        });
+        reminders++;
+      }
+      const warning = idleWarningDue(
+        {
+          lastActivity: k.activity,
+          idleWarningDays: notices.idleWarningDays,
+          unusedDays: opts.unusedDays,
+          adminReserved: k.license.adminReserved,
+          lastWarnedAt: last.get(k.email)?.idleWarning ?? null,
+        },
+        at,
+      );
+      if (warning) {
+        await notices.notifier.notify('idleWarning', {
+          email: k.email,
+          at,
+          idleRemovalAt: warning.removalAt,
+        });
+        idleWarnings++;
+      }
+    }
+    return { reminders, idleWarnings };
+  }
+
+  return async () => {
+    const { knex } = opts;
+    const current = await knex('subscriptions')
+      .where({ is_current: true })
+      .first('id');
+    if (!current) return { skipped: 'no current subscription' };
+    const users = await opts.procurement.enumerateLicensedUsers(
+      current.id,
+      'JOB',
+    );
+    const usage = new Map(users.map(u => [u.email, u.recentUsageTime]));
+    const active = await knex('license_assignments')
+      .whereNull('ended_at')
+      .orderBy('id')
+      .select(
+        'id',
+        'user_email',
+        'subscription_id',
+        'assigned_at',
+        'expires_at',
+        'migrated_at',
+        'last_usage_at',
+        'admin_reserved',
+      );
+    const providerUsage = opts.usageProvider
+      ? await opts.usageProvider.getLastUsageByUser(
+          active.map(a => a.user_email),
+        )
+      : new Map<string, Date>();
+    const at = now();
+    const due: Record<'EXPIRED' | 'UNUSED', RemovableLicense[]> = {
+      EXPIRED: [],
+      UNUSED: [],
+    };
+    const kept: { email: string; license: PurgeLicense; activity: Date }[] = [];
+    for (const a of active) {
+      const license: PurgeLicense = {
+        assignedAt: new Date(a.assigned_at),
+        expiresAt: new Date(a.expires_at),
+        migratedAt: a.migrated_at ? new Date(a.migrated_at) : null,
+        lastUsageAt: a.last_usage_at ? new Date(a.last_usage_at) : null,
+        adminReserved: a.admin_reserved,
+      };
+      const reason = purgeReason(
+        license,
+        usage.get(a.user_email),
+        at,
+        opts.unusedDays * DAY_MS,
+        providerUsage.get(a.user_email),
+      );
+      if (!reason) {
+        kept.push({
+          email: a.user_email,
+          license,
+          activity: lastActivity(
+            license,
+            usage.get(a.user_email),
+            providerUsage.get(a.user_email),
+          ),
+        });
+      } else {
+        due[reason].push({
+          id: Number(a.id),
+          userEmail: a.user_email,
+          subscriptionId: a.subscription_id,
+        });
+      }
+    }
+    // Defect class 1: mass inactivity is more likely an outage than a fact; above the ceiling nothing is reclaimed.
+    const ceiling = Math.max(
+      1,
+      Math.ceil((opts.reclaimMaxShare ?? 0.25) * active.length),
+    );
+    let reclaimAborted: { due: number; ceiling: number } | undefined;
+    if (due.UNUSED.length > ceiling) {
+      reclaimAborted = { due: due.UNUSED.length, ceiling };
+      due.UNUSED = [];
+    }
+    let failed = 0;
+    let shadowSkipped = 0;
+    // Review LOT-002 finding 5: in shadow mode a removal stays due at every run; it is reported (notice, audit row)
+    // once per license and reason, then only counted. The journal of the removal notices is the record.
+    if (opts.removal.shadowMode && opts.notices) {
+      const assignedAt = new Map(
+        active.map(a => [Number(a.id), new Date(a.assigned_at).getTime()]),
+      );
+      const reported = await lastRemovalNotices(
+        knex,
+        [...due.EXPIRED, ...due.UNUSED].map(l => l.userEmail),
+      );
+      for (const reason of ['EXPIRED', 'UNUSED'] as const) {
+        const toReport: RemovableLicense[] = [];
+        for (const l of due[reason]) {
+          const last = reported.get(`${REMOVAL_EVENTS[reason]} ${l.userEmail}`);
+          if (last !== undefined && last >= assignedAt.get(l.id)!)
+            shadowSkipped++;
+          else toReport.push(l);
+        }
+        due[reason] = toReport;
+      }
+    }
+    const removed = { EXPIRED: 0, UNUSED: 0 };
+    for (const reason of ['EXPIRED', 'UNUSED'] as const) {
+      if (due[reason].length === 0) continue;
+      const r = await opts.removal.remove(
+        due[reason],
+        reason,
+        PURGE_ACTOR,
+        'JOB',
+      );
+      removed[reason] = r.removed.length;
+      failed += r.failed.length;
+      shadowSkipped += r.shadowSkipped.length;
+      // A removal skipped by shadow mode is still told: the notifier journals it SHADOW_SKIPPED.
+      for (const l of [...r.removed, ...r.shadowSkipped]) {
+        await opts.notices?.notifier.notify(REMOVAL_EVENTS[reason], {
+          email: l.userEmail,
+          at,
+          ...(reason === 'UNUSED' ? { unusedDays: opts.unusedDays } : {}),
+        });
+      }
+    }
+    if (removed.EXPIRED + removed.UNUSED > 0) opts.onSeatsFreed?.();
+    const sent = opts.notices
+      ? await sendNotices(opts.notices, kept, at)
+      : { reminders: 0, idleWarnings: 0 };
+    return {
+      expired: removed.EXPIRED,
+      unused: removed.UNUSED,
+      failed,
+      ...(sent.reminders > 0 ? { reminders: sent.reminders } : {}),
+      ...(sent.idleWarnings > 0 ? { idleWarnings: sent.idleWarnings } : {}),
+      // What the purge would have removed: the number to compare with the tool that still owns the removals.
+      ...(opts.removal.shadowMode ? { shadowSkipped } : {}),
+      ...(reclaimAborted ? { reclaimAborted } : {}),
+    };
+  };
+}

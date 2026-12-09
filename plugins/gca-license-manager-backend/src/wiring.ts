@@ -1,0 +1,217 @@
+/**
+ * Builds the services from the configuration, the adopter's extensions and gcp-core (issue #17). Precedence for each
+ * provider: the adopter's module (extension point), then the configured mode, then the simulator (spec §8, §11.2).
+ */
+import type { LoggerService } from '@backstage/backend-plugin-api';
+import type { GcaConfig } from '@gcp-backstage/backstage-plugin-gca-license-manager-common';
+import type {
+  GcaCredentialsProvider,
+  GcaDirectoryProvider,
+} from '@gcp-backstage/backstage-plugin-gca-license-manager-node';
+import {
+  createDatabaseAuditLog,
+  GcpCoreService,
+} from '@gcp-backstage/backstage-plugin-gcp-core-node';
+import { Knex } from 'knex';
+import { GcaExtensions } from './extensions';
+import { LiveProcurementClient, ProcurementClient } from './procurement/client';
+import { SimulatedProcurement } from './procurement/simulator';
+import {
+  ApiCallRecorder,
+  createApiCallRecorder,
+  instrumentProcurement,
+} from './procurement/telemetry';
+import {
+  createGroupsCredentials,
+  createNoCredentials,
+  createSimulatedCredentials,
+} from './service/credentials';
+import {
+  createSimulatedDirectory,
+  fromGcpCoreDirectory,
+} from './service/directory';
+import { FulfilmentService } from './service/fulfilment';
+import {
+  Notifier,
+  sendThroughExtension,
+  sendThroughGcpCore,
+} from './service/notifier';
+import { LicenseRemoval } from './service/removal';
+import { RequestService } from './service/requests';
+import { AUDIT_TABLE } from './service/writes';
+
+export { AUDIT_TABLE };
+
+export const SIMULATOR_ACTOR = 'system:simulator';
+
+export interface GcaServices {
+  procurement: ProcurementClient;
+  directory: GcaDirectoryProvider;
+  credentials: GcaCredentialsProvider;
+  fulfilment: FulfilmentService;
+  removal: LicenseRemoval;
+  notifier: Notifier;
+  requests: RequestService;
+  recordCall: ApiCallRecorder;
+}
+
+export function createProcurement(opts: {
+  config: GcaConfig;
+  gcpCore: Pick<GcpCoreService, 'auth'>;
+  recordCall: ApiCallRecorder;
+  now?: () => Date;
+}): ProcurementClient {
+  const { gcp } = opts.config;
+  if (gcp.mode === 'live') {
+    return new LiveProcurementClient({
+      billingAccountId: gcp.billingAccountId,
+      quotaProject: gcp.quotaProject || undefined,
+      getAccessToken: () => opts.gcpCore.auth.getAccessToken(),
+      onCall: opts.recordCall,
+    });
+  }
+  return instrumentProcurement(
+    new SimulatedProcurement({
+      billingAccountId: gcp.billingAccountId || 'SIMULATED-BILLING-ACCOUNT',
+      seats: gcp.simulatedSeats,
+      now: opts.now,
+    }),
+    opts.recordCall,
+  );
+}
+
+export function selectCredentials(
+  config: GcaConfig,
+  extensions: GcaExtensions,
+  gcpCore: Pick<GcpCoreService, 'clients'>,
+): GcaCredentialsProvider {
+  if (extensions.credentials) return extensions.credentials;
+  switch (config.credentials.mode) {
+    case 'cloud-identity-groups':
+      return createGroupsCredentials(
+        gcpCore.clients.cloudIdentityGroups,
+        config.credentials.groups,
+      );
+    case 'none':
+      return createNoCredentials();
+    default:
+      return createSimulatedCredentials();
+  }
+}
+
+/** In simulated mode the simulated accounts' code is allowed, and the simulated order is the current one. */
+export async function seedSimulation(
+  knex: Knex,
+  config: GcaConfig,
+  procurement: ProcurementClient,
+): Promise<void> {
+  if (config.directory.mode === 'simulated') {
+    await knex('allowed_eligibility_codes')
+      .insert({
+        code: config.directory.simulatedCode.trim().toLowerCase(),
+        added_by: SIMULATOR_ACTOR,
+      })
+      .onConflict('code')
+      .ignore();
+  }
+  if (config.gcp.mode === 'simulated') {
+    if (await knex('subscriptions').where({ is_current: true }).first()) return;
+    const [order] = await procurement.listOrders('JOB');
+    if (!order) return;
+    await knex('subscriptions')
+      .insert({
+        id: order.name,
+        state: 'ACTIVE',
+        is_current: true,
+        seats_total: config.gcp.simulatedSeats,
+      })
+      .onConflict('id')
+      .ignore();
+  }
+}
+
+export function createGcaServices(opts: {
+  knex: Knex;
+  config: GcaConfig;
+  extensions: GcaExtensions;
+  gcpCore: Pick<
+    GcpCoreService,
+    'auth' | 'clients' | 'directory' | 'notifications'
+  >;
+  logger: LoggerService;
+  now?: () => Date;
+}): GcaServices {
+  const { knex, config, extensions, gcpCore, logger } = opts;
+  const recordCall = createApiCallRecorder(knex, logger);
+  const procurement = createProcurement({
+    config,
+    gcpCore,
+    recordCall,
+    now: opts.now,
+  });
+  const credentials = selectCredentials(config, extensions, gcpCore);
+  const audit = createDatabaseAuditLog({ knex, table: AUDIT_TABLE });
+  const fulfilment = new FulfilmentService({
+    knex,
+    procurement,
+    credentials,
+    audit,
+    logger,
+    shadowMode: config.shadowMode,
+    durations: config.policy.durations,
+    bufferMaxAttempts: config.policy.bufferMaxAttempts,
+    now: opts.now,
+  });
+  const removal = new LicenseRemoval({
+    knex,
+    procurement,
+    credentials,
+    audit,
+    logger,
+    shadowMode: config.shadowMode,
+    now: opts.now,
+  });
+  const notifier = new Notifier({
+    knex,
+    send: extensions.notifications
+      ? sendThroughExtension(extensions.notifications)
+      : sendThroughGcpCore(gcpCore.notifications),
+    logger,
+    shadowMode: config.shadowMode,
+    events: config.notifications.events,
+    links: { userGuide: config.links.userGuide },
+    now: opts.now,
+  });
+  let directory = extensions.directory;
+  if (!directory)
+    directory =
+      config.directory.mode === 'gcp-core'
+        ? fromGcpCoreDirectory(gcpCore.directory, config.directory.fieldMapping)
+        : createSimulatedDirectory({
+            eligibilityCode: config.directory.simulatedCode,
+            status:
+              config.policy.eligibility.allowedAccountStatuses[0] ?? 'ACTIVE',
+          });
+  const requests = new RequestService({
+    knex,
+    config,
+    fulfilment,
+    directory,
+    rules: extensions.orderedRules(),
+    hooks: extensions.hooks,
+    notifier,
+    audit,
+    logger,
+    now: opts.now,
+  });
+  return {
+    procurement,
+    directory,
+    credentials,
+    fulfilment,
+    removal,
+    notifier,
+    requests,
+    recordCall,
+  };
+}

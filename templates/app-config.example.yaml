@@ -5,7 +5,8 @@
 gcaLicenseManager:
   # Shadow mode (SUITE.md §5): every write to Google (license assign / unassign, group add / remove) and every e-mail
   # announcing a write is logged and audited as `shadow_skip`, not sent. Keep it `true` until the plugin has run
-  # next to your current tool and the numbers match (HOW_TO_INTEGRATE.md › Verify). Absent = false.
+  # next to your current tool and the numbers match (HOW_TO_INTEGRATE.md › Verify). Absent = true (fail safe); only `true` or `false` (also as strings), anything else stops the start.
+  # `false` with gcp.mode or credentials.mode `simulated` stops the start (a simulator would report fake grants).
   shadowMode: true
 
   gcp:
@@ -27,34 +28,33 @@ gcaLicenseManager:
     # Optional, for the cost columns of the BI views.
     unitPricePerSeatMonthly: 0
     currency: USD
+    # Seats of the simulated order (gcp.mode: simulated only).
+    simulatedSeats: 10
 
   credentials:
     # `cloud-identity-groups`: add / remove the user in the target groups (through gcp-core); `none`: you grant
     # roles/cloudaicompanion.user and roles/serviceusage.serviceUsageConsumer another way; `simulated`.
     mode: simulated
     groups:
-      - email: <group-email> # group bound to the two roles on your target projects (templates/terraform/)
+      - <group-email> # group bound to the two roles on your target projects (templates/terraform/)
     reconcileMaxChangesPerRun: 200
 
   directory:
-    # Provided by gcp-core (SUITE.md §4): `catalog` | `http` | `simulated`, or a module through the extension point.
+    # `gcp-core`: the directory of gcp-core (`gcpCore.directory.mode`: catalog | http | simulated, configured in the
+    # gcpCore block, SUITE.md §4); `simulated`: built-in simulator (e-mail markers of spec §11.2). A module registered
+    # through the directory extension point wins over both.
     mode: simulated
-    timeoutMs: 5000
-    http:
-      baseUrl: https://directory.example.com/api # placeholder: refused at start in production
-      lookupPath: /v1/people/{email}
-      auth:
-        type: oauth2-client-credentials # bearer | header | oauth2-client-credentials | none
-        tokenUrl: https://directory.example.com/oauth/token
-        clientId: ${DIRECTORY_CLIENT_ID}
-        clientSecret: ${DIRECTORY_CLIENT_SECRET}
-      fieldMapping:
-        status: status
-        eligibilityCode: org.code
-        businessUnit: org.businessUnit
-        division: org.division
-        site: location.site
-        country: location.country
+    timeoutMs: 5000 # lookup budget of a request (spec §4.5); a timeout is "directory unavailable", never a refusal
+    # Names of the gcp-core account attributes for the spec §8.1 fields (default: the field name). An account without
+    # a status (no attribute, no activity from gcp-core) is "unknown": the request waits, it is never refused.
+    fieldMapping:
+      status: status
+      eligibilityCode: eligibilityCode
+      businessUnit: businessUnit
+      site: site
+      country: country
+    # Eligibility code of the simulated accounts, added to the allow-list in simulated mode.
+    simulatedCode: SIM0001
 
   policy:
     durations:
@@ -66,7 +66,12 @@ gcaLicenseManager:
     defaultDuration: 3M
     renewalWindowDays: 30
     unusedDays: 7 # no usage for this many days -> removed (UNUSED); admin reservations excepted
+    # A purge run reclaims no idle license when more than this share of the active ones would go (an outage of the
+    # usage source looks like mass inactivity); the run reports reclaimAborted. Expired licenses are still removed.
+    reclaimMaxShare: 0.25
     idleWarningDays: 5
+    # Reminders before the planned end, each sent once; a window already open at assignment sends none (a 1-month
+    # license gets the 7-day reminder only).
     expiryReminderDays: [30, 7]
     escalationTimeoutDays: 15
     bufferMaxAttempts: 30
@@ -82,7 +87,7 @@ gcaLicenseManager:
       enabled: true
       maxPerRun: 2000
       concurrency: 4
-      autoRevokeLeavers: false
+      autoRevokeLeavers: false # no effect yet: the re-check flags, it never revokes (decision #44)
     questions:
       - { id: use_case, label: 'Main use case', type: select, required: true, options: ['Application development', 'Infrastructure as code', 'Data / ML', 'Test automation', 'Other'] }
       - { id: project, label: 'Target project or product', type: text, required: true, maxLength: 120 }
@@ -106,6 +111,25 @@ gcaLicenseManager:
       removedAdmin: true
       removedSubscription: true
       licenseReserved: true
+
+  # Scheduled jobs (spec §7.4): each runs on its built-in schedule (buffer-retry and queue every 7 min, offset;
+  # subscription-refresh every 3 h; purge hourly; directory-recheck 02:00; housekeeping 03:30) under its own lock,
+  # and every run is recorded in job_runs. `cron` (5 or 6 fields) replaces a schedule; `enabled: false` stops it.
+  # A job switched off (`enabled: false`) is not scheduled; `queue` off also stops the immediate queue runs after a
+  # freed seat. *Run now* still runs it.
+  jobs:
+    purge:
+      enabled: true
+    # housekeeping:
+    #   cron: '30 3 * * *'
+
+  # Days kept by the housekeeping job (spec §7.4): outbound call telemetry, job runs, notifications.
+  retention:
+    apiCallsDays: 10
+    jobRunsDays: 30
+    # The journal also records which expiry reminder and which shadow-skipped removal notice went out: keep it at
+    # least as long as the largest policy.expiryReminderDays (and the shadow period), else they are sent again.
+    notificationsDays: 90
 
   # Links shown in the UI and in e-mails: absolute https URLs; an empty link is hidden. Placeholder domains
   # (example.com/.org/.net) are refused at start in production (SUITE.md §5).
