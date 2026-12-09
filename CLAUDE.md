@@ -19,7 +19,7 @@ Skills: `/intent`, `/lot-start`, `/lot-finish`, `/local-check`, `/review-round`,
 Apache-2.0 Backstage plugin that manages Gemini Code Assist named-user licenses (self-service, admin operations,
 observability). Spec (intent): `docs/spec/gca-license-manager-spec.md`, plus the fork lessons of
 `docs/spec/fork-lessons-*.md` (operator decision D1, ADR 0004). Suite contract:
-[SUITE.md](https://github.com/gcp-backstage-plugins/backstage-gcp-core/blob/claude/idp-backstage-migration-vguvf7/docs/suite/SUITE.md). Four packages
+[SUITE.md](https://github.com/gcp-backstage-plugins/backstage-gcp-core/blob/HEAD/docs/suite/SUITE.md). Four packages
 (ADR 0001, yarn workspace `plugins/*`): `plugins/gca-license-manager` (frontend, new frontend system + legacy export),
 `plugins/gca-license-manager-backend` (New Backend System: REST `/api/gca-license-manager/v1`, Knex migrations, jobs,
 Consumer Procurement client + simulator), `plugins/gca-license-manager-common` (contracts, permissions, **pure
