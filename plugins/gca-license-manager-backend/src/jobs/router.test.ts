@@ -4,14 +4,47 @@ import {
   mockServices,
 } from '@backstage/backend-test-utils';
 import { AuthorizeResult } from '@backstage/plugin-permission-common';
+import { createUserIdentityResolver } from '@gcp-backstage/backstage-plugin-gcp-core-node';
 import express from 'express';
 import request from 'supertest';
 import { createJobsRouter } from './router';
 import type { JobRunner } from './runner';
 
+/**
+ * Issue #48: the production resolver (gcp-core `createUserIdentityResolver`, wired in plugin.ts) over a mocked
+ * user-info service and catalog, so the test meets what the route meets: without `spec.profile.email` it rejects
+ * with UNAUTHENTICATED, it never answers an identity without an e-mail.
+ */
+function identity(email: string | undefined, catalogDown = false) {
+  return createUserIdentityResolver({
+    userInfo: mockServices.userInfo({
+      userEntityRef: 'user:default/jane',
+      ownershipEntityRefs: ['user:default/jane'],
+    }),
+    catalog: {
+      getEntitiesByRefs: async () => {
+        if (catalogDown) throw new Error('catalog unavailable');
+        return {
+          items: [
+            {
+              apiVersion: 'backstage.io/v1alpha1',
+              kind: 'User',
+              metadata: { name: 'jane', namespace: 'default' },
+              spec: email === undefined ? {} : { profile: { email } },
+            },
+          ],
+        };
+      },
+    },
+    auth: mockServices.auth(),
+  });
+}
+
 function app(
   result: AuthorizeResult.ALLOW | AuthorizeResult.DENY,
-  caller: { email?: string } = { email: 'Jane.Doe@Example.com' },
+  caller: { email?: string; catalogDown?: boolean } = {
+    email: 'Jane.Doe@Example.com',
+  },
 ) {
   const runner = {
     has: (n: string) => n === 'purge',
@@ -31,10 +64,7 @@ function app(
       defaultCredentials: mockCredentials.user('user:default/jane'),
     }),
     permissions,
-    identity: {
-      resolve: async () =>
-        ({ userEntityRef: 'user:default/jane', email: caller.email } as any),
-    },
+    identity: identity(caller.email, caller.catalogDown),
   });
   const a = express().use(express.json()).use(router).use(mockErrorHandler());
   return { a, runner, permissions };
@@ -77,6 +107,17 @@ describe('POST /v1/admin/jobs/:name/run', () => {
       trigger: 'MANUAL',
       actor: 'user:default/jane',
     });
+  });
+
+  it('does not run the job when the catalog cannot be read', async () => {
+    const { a, runner } = app(AuthorizeResult.ALLOW, {
+      email: 'jane.doe@example.com',
+      catalogDown: true,
+    });
+    expect((await request(a).post('/v1/admin/jobs/purge/run')).status).toBe(
+      500,
+    );
+    expect(runner.run).not.toHaveBeenCalled();
   });
 
   it('refuses a caller without gca.superadmin.jobs.trigger', async () => {
