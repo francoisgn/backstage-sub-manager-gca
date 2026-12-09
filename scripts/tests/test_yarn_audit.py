@@ -61,10 +61,13 @@ class AuditCase(unittest.TestCase):
         args = (self.tmp / "args.txt").read_text(encoding="utf-8").split()
         # Yarn: https://yarnpkg.com/cli/npm/audit
         self.assertEqual(args[:2], ["npm", "audit"])
-        for flag in ("--all", "--recursive", "--environment", "production"):
+        for flag in ("--all", "--recursive", "--no-deprecations"):
             self.assertIn(flag, args)
-        # The Trivy gate's threshold; without it the audit exits 1 today on moderate advisories and deprecations.
-        self.assertEqual(args[args.index("--severity") + 1], "high")
+        # Suite rule G5 as amended on 2026-12-09 (backstage-gcp-core #47): development dependencies and low or moderate
+        # advisories count, so every environment and every severity from low up. Deprecation notices are not
+        # advisories: `--no-deprecations` keeps them out of the gate.
+        self.assertEqual(args[args.index("--environment") + 1], "all")
+        self.assertEqual(args[args.index("--severity") + 1], "low")
 
     def test_findings_fail(self):
         proc = self.run_audit(FINDINGS, 1)
@@ -85,20 +88,35 @@ class AuditCase(unittest.TestCase):
         self.assertEqual(self.run_audit("some other error\n", 1).returncode, 1)
 
     # The dated tar exception: advisories fixed only in tar >= 8, risk accepted by the operator (suite rule G5,
-    # backstage-gcp-core docs/DECISIONS.md `deps.audit`); the list is identical to gcp-core's.
+    # backstage-gcp-core docs/DECISIONS.md `deps.audit`); the list is identical in every suite repository.
     TAR_ACCEPTED = {
         "1251052", "1251100", "1251101", "1251102", "1251103", "1251104", "1251105", "1251106", "1251107", "1251110",
         "1251111", "1251112", "1251113", "1251114", "1251115", "1251116", "1251117", "1251319", "1251320", "1251643",
         "1251785", "1251786",
     }
+    # The dated G5 exceptions of 2026-12-09: advisories with no fixed version inside the range their dependents
+    # declare (docs/DECISIONS.md `deps.audit`); the list is identical in every suite repository.
+    G5_ACCEPTED = {
+        "1112030",  # elliptic: no fixed version
+        "1250742", "1250818", "1251594",  # glob 7, 8, 10, 13: fixed only in glob 14.0.6
+        "1244623", "1251034",  # minimatch 9, 10: fixed only in minimatch 11
+        "1119441",  # uuid 3, 8, 9, 10: fixed only in uuid 11.1.1
+        "1102256", "1112248", "1102898",  # @octokit/request-error 3, request 6, plugin-paginate-rest 6 (@octokit/rest 19)
+        "1250194",  # i18next 22: fixed only in i18next 26.3.4
+    }
+    # Fixed by a root resolution: never ignored, so a regression of the resolution fails the gate.
+    FIXED = {
+        "1251118",  # tar 7.5.24
+        "1251593",  # minimatch 11.0.10
+        "1105770",  # prismjs 1.30.0
+    }
 
-    def test_only_the_dated_tar_advisories_are_ignored(self):
+    def test_only_the_dated_exceptions_are_ignored(self):
         self.run_audit(CLEAN, 0)
         args = (self.tmp / "args.txt").read_text(encoding="utf-8").split()
         ignored = {args[i + 1] for i, arg in enumerate(args) if arg == "--ignore"}
-        self.assertEqual(ignored, self.TAR_ACCEPTED)
-        # 1251118 is fixed in tar 7.5.24 (the resolution): it must never be ignored.
-        self.assertNotIn("1251118", ignored)
+        self.assertEqual(ignored, self.TAR_ACCEPTED | self.G5_ACCEPTED)
+        self.assertFalse(ignored & self.FIXED)
 
     def test_an_advisory_outside_the_exception_still_fails(self):
         self.assertEqual(self.run_audit("└─ tar\n   ├─ ID: 1251118\n   ├─ Severity: high\n", 1).returncode, 1)
