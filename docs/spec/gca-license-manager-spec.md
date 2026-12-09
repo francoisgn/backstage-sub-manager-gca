@@ -281,7 +281,7 @@ Google is the source of truth for seats. Every reconciliation run (`subscription
 - **Self-Healed:** Automatically closed when Google and DB converge.
 
 ### 5.7 Notifications Journal & Link Registry
-- **Notifications Journal:** Searchable log of every notification attempt (`event`, `recipient`, `subject`, `status`: `SENT` / `FAILED` / `DISABLED`, error details, preview body).
+- **Notifications Journal:** Searchable log of every notification attempt (`event`, `recipient`, `subject`, `status`: `SENT` / `FAILED` / `DISABLED` / `SHADOW_SKIPPED` / `UNREACHABLE`, error details, preview body). `UNREACHABLE`: live mode, nobody could be reached; not counted as told, administrators alerted (`docs/DECISIONS.md` › `notifications.unreachable-recipient`).
 - **Email Template Preview:** Read-only preview of rendered templates for each lifecycle event.
 - **Link Registry (Super Admin):** Manage HTTPS URLs displayed in UI and emails (`user_guide`, `admin_guide`, `training`, `ai_usage_policy`, `ide_setup_guide`, `support`, `help`), seeded from `app-config.yaml` and overridable at runtime without redeploy.
 

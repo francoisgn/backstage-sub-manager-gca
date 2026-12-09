@@ -111,6 +111,19 @@ describeWithDatabase('migrations (PostgreSQL 16)', () => {
     ).toEqual(expect.arrayContaining(['EXPIRED', 'DRAFT']));
   });
 
+  // Issue #51 (decision notifications.unreachable-recipient): a live notice nobody could receive has its own status.
+  it('accepts the UNREACHABLE notification status, refuses an unknown one', async () => {
+    const row = (status: string) =>
+      knex('notifications').insert({
+        event_type: 'expiryReminder',
+        recipient: 'u@example.com',
+        subject: 's',
+        status,
+      });
+    await row('UNREACHABLE');
+    await expect(row('LOST')).rejects.toThrow(/check/);
+  });
+
   // spec §4.2 step 5: a directory technical error is never buffered.
   it('refuses a DIRECTORY buffer stage', async () => {
     const [{ id }] = await request('f@example.com', 'BUFFERED');

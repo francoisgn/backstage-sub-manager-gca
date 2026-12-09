@@ -313,6 +313,37 @@ describeWithDatabase('purge job (PostgreSQL 16 + simulator)', () => {
       );
     });
 
+    // Issue #51, decision notifications.unreachable-recipient: a live notice nobody could receive is not counted as
+    // told (tried again at the next run), and the removal keeps its schedule.
+    it('tries an unreachable reminder again at the next run, and still removes on schedule', async () => {
+      let clock = new Date(now.getTime() + 30 * DAY);
+      const s = await setup({ notices: true, clock: () => clock });
+      const nobody = { skipped: 'no reachable recipient', unreachable: true };
+      (s.send as jest.Mock).mockResolvedValue(nobody);
+      // Used today, ends in 59 days: 30 days later it enters the 30-day window; nobody can be reached.
+      await s.grant('busy.user@example.com', 1, 60);
+      expect(await s.job(ctx)).toMatchObject({ reminders: 1, unreachable: 1 });
+      expect(await s.job(ctx)).toMatchObject({ reminders: 1, unreachable: 1 });
+      (s.send as jest.Mock).mockResolvedValue(undefined);
+      expect(await s.job(ctx)).toMatchObject({ reminders: 1 });
+      expect(await s.job(ctx)).not.toHaveProperty('reminders');
+      expect(
+        (await s.journal())
+          .filter(n => n.event_type === 'expiryReminder')
+          .map(n => n.status),
+      ).toEqual(['UNREACHABLE', 'UNREACHABLE', 'SENT']);
+      // At expiry the license goes, reachable or not.
+      (s.send as jest.Mock).mockResolvedValue(nobody);
+      clock = new Date(now.getTime() + 60 * DAY);
+      expect(await s.job(ctx)).toMatchObject({ expired: 1, unreachable: 1 });
+      expect(await s.licensed()).toEqual([]);
+      expect(
+        (await s.journal())
+          .filter(n => n.event_type === 'removedExpired')
+          .map(n => n.status),
+      ).toEqual(['UNREACHABLE']);
+    });
+
     // Review LOT-002 finding 3: probe of the review, a new 1M license and one purge run.
     it('sends no reminder to a license whose window was already open at assignment', async () => {
       let clock = now;

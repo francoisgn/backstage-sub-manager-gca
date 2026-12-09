@@ -129,6 +129,7 @@ gcaLicenseManager:
     jobRunsDays: 30
     # The journal also records which expiry reminder and which shadow-skipped removal notice went out: keep it at
     # least as long as the largest policy.expiryReminderDays (and the shadow period), else they are sent again.
+    # A notice journalled UNREACHABLE (live mode, nobody to reach) does not count as sent: it is tried again.
     notificationsDays: 90
 
   # Links shown in the UI and in e-mails: absolute https URLs; an empty link is hidden. Placeholder domains

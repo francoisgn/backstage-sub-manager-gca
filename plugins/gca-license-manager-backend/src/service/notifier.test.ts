@@ -1,6 +1,10 @@
 import { mockServices } from '@backstage/backend-test-utils';
 import { GCA_EVENTS } from '@gcp-backstage/backstage-plugin-gca-license-manager-common';
-import { createSimulatedNotificationProvider } from '@gcp-backstage/backstage-plugin-gcp-core-node';
+import type { NotificationResult } from '@gcp-backstage/backstage-plugin-gcp-core-common';
+import {
+  createDatabaseAuditLog,
+  createSimulatedNotificationProvider,
+} from '@gcp-backstage/backstage-plugin-gcp-core-node';
 import {
   createTestDatabase,
   describeWithDatabase,
@@ -66,8 +70,9 @@ describeWithDatabase('Notifier (PostgreSQL 16)', () => {
     ]);
   });
 
-  // gcp-core pin 11f268d: a provider that sends nothing (gcp-core shadow mode, log mode, no reachable recipient)
-  // answers `skipped`. It is not a delivery: journalled SHADOW_SKIPPED with the reason, never SENT, never retried.
+  // gcp-core pin 11f268d: a provider that sends nothing (gcp-core shadow mode, log mode) answers `skipped`. It is not a
+  // delivery: journalled SHADOW_SKIPPED with the reason, never SENT, never retried. Without a reason (a gcp-core
+  // before #44) a "no reachable recipient" skip reads the same; with it, it is UNREACHABLE (below).
   it('journals a gcp-core `skipped` answer SHADOW_SKIPPED, not SENT', async () => {
     const logger = mockServices.logger.mock();
     const n = new Notifier({
@@ -89,6 +94,127 @@ describeWithDatabase('Notifier (PostgreSQL 16)', () => {
       error: 'not sent: skipped by the notification provider log',
     });
     expect(logger.warn).not.toHaveBeenCalled();
+  });
+
+  // Issue #51, decision notifications.unreachable-recipient; gcp-core#44 gives the reason of a `skipped` answer.
+  describe('the reason of a gcp-core skip', () => {
+    const skippedBy = (reason?: NotificationResult['reason']) =>
+      sendThroughGcpCore({
+        id: 'smtp',
+        send: async () => ({
+          status: 'skipped',
+          provider: 'smtp',
+          ...(reason ? { reason } : {}),
+        }),
+      });
+    const build = (
+      send: ReturnType<typeof sendThroughGcpCore>,
+      logger = mockServices.logger.mock(),
+    ) =>
+      new Notifier({
+        knex: db.knex,
+        send,
+        logger,
+        shadowMode: false,
+        events: allOn,
+        links: { userGuide: '' },
+        audit: createDatabaseAuditLog({
+          knex: db.knex,
+          table: 'gca_audit_log',
+        }),
+      });
+    const alerts = () =>
+      db
+        .knex('gca_audit_log')
+        .where({ action: 'notification.unreachable' })
+        .select('actor', 'target', 'dry_run', 'details_json');
+
+    it('journals "no reachable recipient" UNREACHABLE, not SHADOW_SKIPPED, and alerts the administrators', async () => {
+      const logger = mockServices.logger.mock();
+      const n = build(skippedBy('no-recipient'), logger);
+      expect(
+        await n.notify('expiryReminder', { email: 'a@example.com', at }),
+      ).toBe('UNREACHABLE');
+      expect((await journal())[0]).toMatchObject({
+        status: 'UNREACHABLE',
+        error:
+          'not delivered: no reachable recipient (notification provider smtp)',
+      });
+      expect(logger.warn).toHaveBeenCalledWith(
+        expect.stringMatching(/expiryReminder.*no reachable recipient/),
+      );
+      expect(await alerts()).toEqual([
+        {
+          actor: 'system:notifier',
+          target: 'a@example.com',
+          dry_run: false,
+          details_json: expect.objectContaining({ event: 'expiryReminder' }),
+        },
+      ]);
+    });
+
+    it('alerts once per unreachable streak of a recipient and event, again after a notice got through', async () => {
+      let reason: NotificationResult['reason'] = 'no-recipient';
+      const n = build(
+        sendThroughGcpCore({
+          id: 'smtp',
+          send: async () =>
+            reason
+              ? { status: 'skipped', provider: 'smtp', reason }
+              : { status: 'sent', provider: 'smtp' },
+        }),
+      );
+      const v = { email: 'a@example.com', at };
+      await n.notify('idleWarning', v);
+      await n.notify('idleWarning', v);
+      await n.notify('expiryReminder', v);
+      expect(await alerts()).toHaveLength(2);
+      reason = undefined;
+      await n.notify('idleWarning', v);
+      reason = 'no-recipient';
+      await n.notify('idleWarning', v);
+      expect(await alerts()).toHaveLength(3);
+      expect((await journal()).map(j => j.status)).toEqual([
+        'UNREACHABLE',
+        'UNREACHABLE',
+        'UNREACHABLE',
+        'SENT',
+        'UNREACHABLE',
+      ]);
+    });
+
+    it.each([['shadow' as const], ['log-only' as const], [undefined]])(
+      'keeps SHADOW_SKIPPED for reason %s (an older gcp-core gives none), without an alert',
+      async reason => {
+        const logger = mockServices.logger.mock();
+        const n = build(skippedBy(reason), logger);
+        expect(await n.notify('queued', { email: 'a@example.com', at })).toBe(
+          'SHADOW_SKIPPED',
+        );
+        expect(await alerts()).toEqual([]);
+        expect(logger.warn).not.toHaveBeenCalled();
+      },
+    );
+
+    it('still journals UNREACHABLE when the alert cannot be audited, and does not throw', async () => {
+      const logger = mockServices.logger.mock();
+      const n = new Notifier({
+        knex: db.knex,
+        send: skippedBy('no-recipient'),
+        logger,
+        shadowMode: false,
+        events: allOn,
+        links: { userGuide: '' },
+        audit: { append: async () => Promise.reject(new Error('db down')) },
+      });
+      expect(
+        await n.notify('expiryReminder', { email: 'a@example.com', at }),
+      ).toBe('UNREACHABLE');
+      expect((await journal())[0].status).toBe('UNREACHABLE');
+      expect(logger.error).toHaveBeenCalledWith(
+        expect.stringMatching(/alert not audited/),
+      );
+    });
   });
 
   it('journals a provider error FAILED and does not throw', async () => {

@@ -113,7 +113,13 @@ such a run is recorded `FAILED` ("job lock was lost") in the `job_runs` table.
 keeps shadow mode on; a value other than `true` / `false`, also as a string, stops the start; `false` with a simulated
 `gcp.mode` or `credentials.mode` stops the start too), watch the next `purge` summary (`reclaimAborted` means more
 than `policy.reclaimMaxShare` of the licenses looked idle: check the usage source before raising it), the open
-deviations and the buffer.
+deviations and the buffer. From then on a notice that nobody can receive (gcp-core answers `skipped` with reason
+`no-recipient`: no address passes its e-mail check, or, with `backstage-notifications`, no catalog user matches) is
+journalled `UNREACHABLE`, not as a shadow-mode skip: the `purge` summary counts it in `unreachable`, a reminder or an
+idle warning is tried again at the next run, the licence removal keeps its schedule, and the administrators are
+alerted by an audit row `notification.unreachable` (and a warning in the logs) once per recipient and notice until
+one gets through. Fix the user's e-mail or catalog entry. With a gcp-core older than that reason, such a notice stays
+journalled `SHADOW_SKIPPED`.
 
 ## Phase 7. Report upstream
 

@@ -181,6 +181,7 @@ export function createGcaServices(opts: {
     events: config.notifications.events,
     links: { userGuide: config.links.userGuide },
     now: opts.now,
+    audit,
   });
   let directory = extensions.directory;
   if (!directory)
