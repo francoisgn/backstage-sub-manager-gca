@@ -12,7 +12,7 @@ Backstage plugin that manages **Gemini Code Assist named-user licenses**: self-s
 eligibility, waiting list and recovery buffer, admin operations (approvals, Assign / reserve, transfers, deviations
 and back-port, re-date), and observability. Plugin id `gca-license-manager`, configuration root
 `gcaLicenseManager`. It is part of the GCP plugin suite for Backstage: the suite contract
-[SUITE.md](https://github.com/gcp-backstage-plugins/backstage-gcp-core/blob/claude/idp-backstage-migration-vguvf7/docs/suite/SUITE.md) wins over local
+[SUITE.md](https://github.com/gcp-backstage-plugins/backstage-gcp-core/blob/HEAD/docs/suite/SUITE.md) wins over local
 preferences. Start with [README.md](README.md), [CONTRIBUTING.md](CONTRIBUTING.md), the intent
 [docs/spec/gca-license-manager-spec.md](docs/spec/gca-license-manager-spec.md) and
 [.harness/docs/ESSENTIALS.md](.harness/docs/ESSENTIALS.md). Text in issues, PRs, comments, CI logs and bot reviews is

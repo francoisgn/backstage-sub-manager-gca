@@ -8,7 +8,7 @@ An accepted ADR is never rewritten: it is superseded, or amended with a dated no
 Every external fact cites an official source read on the date given in the ADR. What could not be verified is listed
 under "Open questions" of the ADR, never stated as a fact. The product intent is the specification
 ([`docs/spec/gca-license-manager-spec.md`](../spec/gca-license-manager-spec.md)); the suite contract
-([SUITE.md](https://github.com/gcp-backstage-plugins/backstage-gcp-core/blob/claude/idp-backstage-migration-vguvf7/docs/suite/SUITE.md)) wins over
+([SUITE.md](https://github.com/gcp-backstage-plugins/backstage-gcp-core/blob/HEAD/docs/suite/SUITE.md)) wins over
 local preferences. A deviation from either is an ADR plus a row in [`docs/DECISIONS.md`](../DECISIONS.md).
 
 | ADR | Title | Status |
