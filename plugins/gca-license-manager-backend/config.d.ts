@@ -62,7 +62,10 @@ export interface Config {
       /** Share (0 to 1) of the active licenses one purge run may reclaim for inactivity; default 0.25. */
       reclaimMaxShare?: number;
       idleWarningDays?: number;
-      /** Days before the planned end that send a reminder, each once; none for a window already open at assignment. */
+      /**
+       * Days before the planned end that send a reminder, each once; none for a window already open at assignment,
+       * nor again after a renewal that keeps the license inside the window of the reminder already sent.
+       */
       expiryReminderDays?: number[];
       escalationTimeoutDays?: number;
       bufferMaxAttempts?: number;
