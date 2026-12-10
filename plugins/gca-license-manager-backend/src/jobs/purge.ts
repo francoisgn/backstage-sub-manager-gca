@@ -7,8 +7,9 @@
  *
  * Notices (spec §7.4, issue #25; the oracle sends none): the removed users are told why, and the licenses kept get
  * the expiry reminders and the idle warning (engines `expiryReminderDue`, `idleWarningDue`). Each notice is sent
- * once: the last one comes from the notifications journal (SENT, SHADOW_SKIPPED or DISABLED; a FAILED delivery is
- * tried again at the next run). That journal is purged after `retention.notificationsDays`: it must outlast the
+ * once: the last one comes from the notifications journal (SENT, SHADOW_SKIPPED or DISABLED; a FAILED delivery, or
+ * an UNREACHABLE one in live mode with nobody to reach, is tried again at the next run; the removal keeps its schedule
+ * either way, decision notifications.unreachable-recipient, and the run counts the notices left `unreachable`). That journal is purged after `retention.notificationsDays`: it must outlast the
  * largest reminder window, else a reminder is sent again (documented in config.d.ts and the example configuration).
  * A renewal that keeps the license inside the window of the reminder already sent does not repeat it (issue #49; the
  * renewals come from the `license.renew` audit rows).
@@ -45,7 +46,7 @@ export interface PurgeNotices {
 
 type NoticeEvent = 'expiryReminder' | 'idleWarning';
 
-/** Last notice of each kind journalled per recipient; a FAILED delivery does not count. */
+/** Last notice of each kind journalled per recipient; a FAILED or UNREACHABLE notice does not count as told. */
 async function lastNotices(
   knex: Knex,
 ): Promise<Map<string, Partial<Record<NoticeEvent, Date>>>> {
@@ -170,6 +171,7 @@ export function createPurgeJob(opts: {
         : new Map<number, LicenseRenewal[]>();
     let reminders = 0;
     let idleWarnings = 0;
+    let unreachable = 0;
     for (const k of kept) {
       const reminder = expiryReminderDue(
         k.license.expiresAt,
@@ -180,13 +182,14 @@ export function createPurgeJob(opts: {
         renewed.get(k.id) ?? [],
       );
       if (reminder) {
-        await notices.notifier.notify('expiryReminder', {
+        const status = await notices.notifier.notify('expiryReminder', {
           email: k.email,
           at,
           expiresAt: k.license.expiresAt,
           daysLeft: reminder.daysLeft,
         });
         reminders++;
+        if (status === 'UNREACHABLE') unreachable++;
       }
       const warning = idleWarningDue(
         {
@@ -199,15 +202,16 @@ export function createPurgeJob(opts: {
         at,
       );
       if (warning) {
-        await notices.notifier.notify('idleWarning', {
+        const status = await notices.notifier.notify('idleWarning', {
           email: k.email,
           at,
           idleRemovalAt: warning.removalAt,
         });
         idleWarnings++;
+        if (status === 'UNREACHABLE') unreachable++;
       }
     }
-    return { reminders, idleWarnings };
+    return { reminders, idleWarnings, unreachable };
   }
 
   return async () => {
@@ -318,6 +322,7 @@ export function createPurgeJob(opts: {
       }
     }
     const removed = { EXPIRED: 0, UNUSED: 0 };
+    let unreachable = 0;
     for (const reason of ['EXPIRED', 'UNUSED'] as const) {
       if (due[reason].length === 0) continue;
       const r = await opts.removal.remove(
@@ -331,23 +336,30 @@ export function createPurgeJob(opts: {
       shadowSkipped += r.shadowSkipped.length;
       // A removal skipped by shadow mode is still told: the notifier journals it SHADOW_SKIPPED.
       for (const l of [...r.removed, ...r.shadowSkipped]) {
-        await opts.notices?.notifier.notify(REMOVAL_EVENTS[reason], {
-          email: l.userEmail,
-          at,
-          ...(reason === 'UNUSED' ? { unusedDays: opts.unusedDays } : {}),
-        });
+        const status = await opts.notices?.notifier.notify(
+          REMOVAL_EVENTS[reason],
+          {
+            email: l.userEmail,
+            at,
+            ...(reason === 'UNUSED' ? { unusedDays: opts.unusedDays } : {}),
+          },
+        );
+        if (status === 'UNREACHABLE') unreachable++;
       }
     }
     if (removed.EXPIRED + removed.UNUSED > 0) opts.onSeatsFreed?.();
     const sent = opts.notices
       ? await sendNotices(opts.notices, kept, at)
-      : { reminders: 0, idleWarnings: 0 };
+      : { reminders: 0, idleWarnings: 0, unreachable: 0 };
+    unreachable += sent.unreachable;
     return {
       expired: removed.EXPIRED,
       unused: removed.UNUSED,
       failed,
       ...(sent.reminders > 0 ? { reminders: sent.reminders } : {}),
       ...(sent.idleWarnings > 0 ? { idleWarnings: sent.idleWarnings } : {}),
+      // Notices nobody could receive (live mode): not counted as told, tried again; administrators alerted.
+      ...(unreachable > 0 ? { unreachable } : {}),
       // What the purge would have removed: the number to compare with the tool that still owns the removals.
       ...(opts.removal.shadowMode ? { shadowSkipped } : {}),
       ...(reclaimAborted ? { reclaimAborted } : {}),

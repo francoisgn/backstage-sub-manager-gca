@@ -164,7 +164,7 @@ The plugin MUST define granular permissions in `gca-license-manager-common` usin
 | **6** | Admin Validation | Escalated request approved by an Admin | **Grey:** skipped if auto-approved<br/>**Blue:** pending admin review<br/>**Red:** rejected with reason |
 | **7** | Target Credentials | User added to configured IAM/Cloud Identity group(s) | **Orange:** Google timeout → buffered (seat reserved) |
 | **8** | License Assignment | License assigned in active Google Consumer Procurement pool | **Blue:** pool exhausted → waiting list<br/>**Orange:** Google timeout → buffered (seat reserved) |
-| **9** | Confirmation Notification | Confirmation email/notification dispatched | **Orange:** delivery failed → retried automatically by buffer job |
+| **9** | Confirmation Notification | Confirmation email/notification dispatched | **Orange:** delivery failed, or no reachable recipient (`UNREACHABLE`, administrators alerted) → retried automatically by buffer job |
 
 ### 4.3 Center-Frame User States
 When a user opens *My License*, the backend resolves their exact state:
@@ -281,7 +281,7 @@ Google is the source of truth for seats. Every reconciliation run (`subscription
 - **Self-Healed:** Automatically closed when Google and DB converge.
 
 ### 5.7 Notifications Journal & Link Registry
-- **Notifications Journal:** Searchable log of every notification attempt (`event`, `recipient`, `subject`, `status`: `SENT` / `FAILED` / `DISABLED`, error details, preview body).
+- **Notifications Journal:** Searchable log of every notification attempt (`event`, `recipient`, `subject`, `status`: `SENT` / `FAILED` / `DISABLED` / `SHADOW_SKIPPED` / `UNREACHABLE`, error details, preview body). `UNREACHABLE`: live mode, nobody could be reached; not counted as told, administrators alerted (`docs/DECISIONS.md` › `notifications.unreachable-recipient`).
 - **Email Template Preview:** Read-only preview of rendered templates for each lifecycle event.
 - **Link Registry (Super Admin):** Manage HTTPS URLs displayed in UI and emails (`user_guide`, `admin_guide`, `training`, `ai_usage_policy`, `ide_setup_guide`, `support`, `help`), seeded from `app-config.yaml` and overridable at runtime without redeploy.
 
