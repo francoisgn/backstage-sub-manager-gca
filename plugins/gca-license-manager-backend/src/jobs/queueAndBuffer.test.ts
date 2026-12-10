@@ -245,5 +245,31 @@ describeWithDatabase(
       ).not.toBeNull();
       expect(await t.buffer(ctx)).toEqual({ entries: 0, emailsResent: 0 });
     });
+
+    // Issue #51, decision notifications.unreachable-confirmation: an UNREACHABLE confirmation is not the e-mail step
+    // done; it is tried again at the next pass and the administrators are alerted (through the wired audit log).
+    it('re-sends a confirmation nobody could receive, alerting the administrators once', async () => {
+      const t = await setup();
+      const nobody = {
+        status: 'skipped',
+        provider: 'test',
+        reason: 'no-recipient',
+      } as any;
+      t.send.mockResolvedValueOnce(nobody).mockResolvedValueOnce(nobody);
+      expect((await t.ask('jane.doe@example.com')).outcome).toBe('ASSIGNED');
+      const emailAt = async () =>
+        (await db.knex('license_requests').first('email_at')).email_at;
+      expect(await emailAt()).toBeNull();
+      expect(await t.buffer(ctx)).toEqual({ entries: 0, emailsResent: 0 });
+      expect(await emailAt()).toBeNull();
+      expect(
+        await db
+          .knex('gca_audit_log')
+          .where({ action: 'notification.unreachable' })
+          .pluck('target'),
+      ).toEqual(['jane.doe@example.com']);
+      expect(await t.buffer(ctx)).toEqual({ entries: 0, emailsResent: 1 });
+      expect(await emailAt()).not.toBeNull();
+    });
   },
 );
