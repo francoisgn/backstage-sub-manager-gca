@@ -3,6 +3,7 @@ import {
   mockServices,
   startTestBackend,
 } from '@backstage/backend-test-utils';
+import { catalogServiceMock } from '@backstage/plugin-catalog-node/testUtils';
 import request from 'supertest';
 import { gcaLicenseManagerPlugin } from './plugin';
 import { noDatabase } from './__testUtils__/testFeatures';
@@ -68,6 +69,44 @@ describe('gcaLicenseManagerPlugin /v1/me', () => {
       .get('/api/gca-license-manager/v1/me/status')
       .set('authorization', mockCredentials.none.header());
     expect(anonymous.status).toBe(401);
+  });
+
+  it('refuses a catalog e-mail outside the suite format and logs the address once, from the identity resolver', async () => {
+    const logger = mockServices.logger.mock();
+    const { server } = await startTestBackend({
+      features: [
+        gcaLicenseManagerPlugin,
+        noDatabase(),
+        logger.factory,
+        catalogServiceMock.factory({
+          entities: [
+            {
+              apiVersion: 'backstage.io/v1alpha1',
+              kind: 'User',
+              metadata: { name: 'user-001', namespace: 'default' },
+              spec: { profile: { email: 'x-@example.com' }, memberOf: [] },
+            },
+          ],
+        }),
+      ],
+    });
+    for (let i = 0; i < 2; i++) {
+      const res = await request(server)
+        .get('/api/gca-license-manager/v1/me/status')
+        .set(
+          'authorization',
+          mockCredentials.user.header('user:default/user-001'),
+        );
+      expect(res.status).toBe(401);
+      expect(res.body.error.code).toBe('UNAUTHENTICATED');
+    }
+    const refused = logger.warn.mock.calls.filter(([message]) =>
+      String(message).includes(
+        "an e-mail outside the suite's e-mail format was ignored",
+      ),
+    );
+    expect(refused).toHaveLength(1);
+    expect(refused[0][1]).toMatchObject({ source: 'identity' });
   });
 });
 

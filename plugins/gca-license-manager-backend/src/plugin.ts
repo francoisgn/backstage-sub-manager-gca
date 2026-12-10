@@ -169,6 +169,7 @@ export const gcaLicenseManagerPlugin = createBackendPlugin({
           userInfo,
           catalog,
           auth,
+          logger,
         });
         router.use(
           createJobsRouter({ runner, httpAuth, permissions, identity }),
