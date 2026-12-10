@@ -745,7 +745,11 @@ export class RequestService {
     }
   }
 
-  /** Step 9: the confirmation; `email_at` is set once sent, else the buffer job retries (notify.go:220-241). */
+  /**
+   * Step 9: the confirmation; `email_at` is set once sent, else the buffer job retries (notify.go:220-241). An
+   * UNREACHABLE confirmation (live, nobody to reach) is not the e-mail step done either: retried at the next pass, the
+   * administrators alerted by the notifier (decision notifications.unreachable-confirmation).
+   */
   async sendAssigned(requestId: number): Promise<boolean> {
     const req = await this.knex('license_requests')
       .where({ id: requestId })
@@ -770,8 +774,8 @@ export class RequestService {
       },
       requestId,
     );
-    // A disabled event or shadow mode is final: nothing to retry.
-    if (status === 'FAILED') return false;
+    // A disabled event or shadow mode is final: nothing to retry. A failed or unreachable delivery is retried.
+    if (status === 'FAILED' || status === 'UNREACHABLE') return false;
     await this.knex('license_requests')
       .where({ id: requestId })
       .update({ email_at: this.now() });
