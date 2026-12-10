@@ -21,7 +21,7 @@ tar_accepted=(
   1251111 1251112 1251113 1251114 1251115 1251116 1251117 1251319 1251320 1251643
   1251785 1251786
 )
-# Dated G5 exceptions of 2026-12-09 (operator decision on backstage-gcp-core #47, docs/DECISIONS.md `deps.audit`):
+# Dated G5 exceptions of 2026-12-09, css-what added on 2026-12-10 (operator decision on backstage-gcp-core #47, docs/DECISIONS.md `deps.audit`):
 # no fixed version exists inside the range the dependents declare (Backstage packages and their build and test
 # tooling); each is re-checked, and removed, at the next Backstage bump. The ID is the npm advisory ID that
 # `yarn npm audit --json` reports. A resolution fixes the others: minimatch 11.0.10 (1251593), prismjs 1.30.0
@@ -33,6 +33,7 @@ g5_accepted=(
   1119441                 # uuid 3, 8, 9, 10: fixed only in 11.1.1; callers use v4 only, the flaw is in v3/v5/v6 with buf
   1102256 1112248 1102898 # @octokit/request-error 3, request 6, plugin-paginate-rest 6 (@octokit/rest ^19 of Backstage)
   1250194                 # i18next 22: fixed only in 26.3.4 (@backstage/core-app-api declares ^22.4.15)
+  1252497 1252498 1252499 # css-what 6: fixed only in 8.1.0, ESM (css-select 4 declares ^6.0.1: renderkid, svgo; build tooling)
 )
 ignore=()
 for id in "${tar_accepted[@]}" "${g5_accepted[@]}"; do ignore+=(--ignore "$id"); done

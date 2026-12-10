@@ -103,6 +103,7 @@ class AuditCase(unittest.TestCase):
         "1119441",  # uuid 3, 8, 9, 10: fixed only in uuid 11.1.1
         "1102256", "1112248", "1102898",  # @octokit/request-error 3, request 6, plugin-paginate-rest 6 (@octokit/rest 19)
         "1250194",  # i18next 22: fixed only in i18next 26.3.4
+        "1252497", "1252498", "1252499",  # css-what 6: fixed only in css-what 8.1.0 (ESM, outside ^6)
     }
     # Fixed by a root resolution: never ignored, so a regression of the resolution fails the gate.
     FIXED = {
