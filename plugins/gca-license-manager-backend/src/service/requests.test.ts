@@ -430,6 +430,19 @@ describeWithDatabase('RequestService (PostgreSQL 16 + simulators)', () => {
         .where({ action: 'license.renew' })
         .count({ n: '*' }),
     ).toEqual([{ n: '1' }]);
+    // Contract with the purge job (issue #49, `renewals` in jobs/purge.ts): it reads the renewals from these keys of
+    // a non-dry-run row; renaming one would bring back the repeated reminder.
+    const row = await db
+      .knex('gca_audit_log')
+      .where({ action: 'license.renew' })
+      .first();
+    expect(row.dry_run).toBe(false);
+    expect(row.details_json).toEqual({
+      assignmentId: Number(before.id),
+      from: new Date(before.expires_at).toISOString(),
+      to: new Date(after.expires_at).toISOString(),
+      duration: '3M',
+    });
     await expect(service.renew(ME, { duration: 'nope' })).rejects.toMatchObject(
       {
         code: 'INVALID_REQUEST',

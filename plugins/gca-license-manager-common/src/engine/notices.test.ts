@@ -102,6 +102,16 @@ describe('expiryReminderDue', () => {
     expect(
       expiryReminderDue(at(20), at(14), [30, 7], at(-9), at(-70), [before]),
     ).toEqual({ reminderDays: 7, daysLeft: 6 });
+    // The job passes every renewal since the oldest reminder of all licenses, so earlier ones come too: a long
+    // renewal before the reminder, then a `7d` renewal inside its window, does not repeat the 30-day reminder.
+    const earlier = { at: at(-75), from: at(-70), to: at(20) };
+    const week = { at: now, from: at(20), to: at(27) };
+    expect(
+      expiryReminderDue(at(27), now, [30, 7], at(-10), at(-100), [
+        earlier,
+        week,
+      ]),
+    ).toBeNull();
     // The reminder went to a previous license (sent before this assignment): it does not count.
     const renewal = { at: at(-1), from: at(9), to: at(25) };
     expect(
