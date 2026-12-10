@@ -8,7 +8,9 @@
  * UNREACHABLE (issue #51, docs/DECISIONS.md › notifications.unreachable-recipient): in live mode, gcp-core answered
  * `skipped` with reason `no-recipient` (no address passed its e-mail check, no catalog user). It is not counted as told
  * (the purge tries the notice again), and the administrators are alerted (audit row `notification.unreachable` and a
- * warning) once per streak of a recipient and event. Any other reason, or none (an older gcp-core), stays SHADOW_SKIPPED.
+ * warning) once per streak of a recipient and event: the journal row says when the alert is stored, and the next
+ * attempt alerts again while it is not (an audit failure never loses the alert). Any other reason, or none (an older
+ * gcp-core), stays SHADOW_SKIPPED.
  */
 import type { LoggerService } from '@backstage/backend-plugin-api';
 import {
@@ -29,6 +31,9 @@ export type NotificationStatus =
   | 'DISABLED'
   | 'SHADOW_SKIPPED'
   | 'UNREACHABLE';
+
+/** Suffix of the `error` of an UNREACHABLE row once the administrators were alerted for its streak. */
+const ALERTED = '; administrators alerted';
 
 /** Actor of the administrator alert for an unreachable recipient. */
 export const NOTIFIER_ACTOR = 'system:notifier';
@@ -137,7 +142,8 @@ export class Notifier {
         // Live, but nobody to tell: its own status, not counted as told (the purge tries again), admins alerted.
         status = 'UNREACHABLE';
         error = `not delivered: ${r.skipped}`;
-        await this.alertUnreachable(event, vars.email, error);
+        if (await this.alertUnreachable(event, vars.email, error))
+          error += ALERTED;
       } else if (typeof r === 'object') {
         // Nothing left on purpose: journalled like shadow mode (told once, never retried), with the reason.
         status = 'SHADOW_SKIPPED';
@@ -174,23 +180,25 @@ export class Notifier {
   }
 
   /**
-   * Administrator alert (decision notifications.unreachable-recipient): once per streak, i.e. unless the last journal
-   * row of this recipient and event already says UNREACHABLE. Never throws: a notice must not fail its business action.
+   * Administrator alert (decision notifications.unreachable-recipient): once per streak. The last journal row of this
+   * recipient and event says whether the streak was already alerted; if the audit row could not be stored, it was not,
+   * and this attempt tries again. Returns whether the streak is alerted. Never throws: a notice must not fail its
+   * business action.
    */
   private async alertUnreachable(
     event: GcaEvent,
     email: string,
     error: string,
-  ) {
+  ): Promise<boolean> {
     const { knex, logger, audit } = this.options;
     try {
       const last = await knex('notifications')
         .where({ recipient: email, event_type: event })
         .orderBy('id', 'desc')
-        .first('status');
-      if (last?.status === 'UNREACHABLE') {
+        .first('status', 'error');
+      if (last?.status === 'UNREACHABLE' && last.error?.endsWith(ALERTED)) {
         logger.info(`notification ${event} ${error} (already reported)`);
-        return;
+        return true;
       }
       logger.warn(`notification ${event} ${error}`);
       await audit?.append({
@@ -200,12 +208,14 @@ export class Notifier {
         dryRun: false,
         details: { event, error },
       });
+      return true;
     } catch (e) {
       logger.error(
         `notification ${event}: unreachable recipient alert not audited: ${
           e instanceof Error ? e.message : String(e)
         }`,
       );
+      return false;
     }
   }
 }

@@ -106,7 +106,7 @@ Every key, annotated, with placeholders only: [`templates/app-config.example.yam
 ## Part of the suite
 
 This plugin belongs to the GCP plugin suite for Backstage; the shared conventions are in the suite contract
-([SUITE.md](https://github.com/gcp-backstage-plugins/backstage-gcp-core/blob/claude/idp-backstage-migration-vguvf7/docs/suite/SUITE.md)).
+([SUITE.md](https://github.com/gcp-backstage-plugins/backstage-gcp-core/blob/HEAD/docs/suite/SUITE.md)).
 
 | Repository | What it is |
 |---|---|

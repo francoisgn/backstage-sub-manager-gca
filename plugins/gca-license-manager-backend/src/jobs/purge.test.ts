@@ -344,6 +344,18 @@ describeWithDatabase('purge job (PostgreSQL 16 + simulator)', () => {
       ).toEqual(['UNREACHABLE']);
     });
 
+    it('counts an unreachable idle warning, and tries it again at the next run', async () => {
+      const s = await setup({ notices: true });
+      (s.send as jest.Mock).mockResolvedValue({
+        skipped: 'no reachable recipient',
+        unreachable: true,
+      });
+      // Assigned 6 days ago, for 90 days, never used (`.idle`): warned, nobody reached.
+      await s.grant('quiet.idle@example.com', 6, 90);
+      expect(await s.job(ctx)).toMatchObject({ idleWarnings: 1, unreachable: 1 });
+      expect(await s.job(ctx)).toMatchObject({ idleWarnings: 1, unreachable: 1 });
+    });
+
     // Review LOT-002 finding 3: probe of the review, a new 1M license and one purge run.
     it('sends no reminder to a license whose window was already open at assignment', async () => {
       let clock = now;

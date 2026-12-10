@@ -116,9 +116,11 @@ than `policy.reclaimMaxShare` of the licenses looked idle: check the usage sourc
 deviations and the buffer. From then on a notice that nobody can receive (gcp-core answers `skipped` with reason
 `no-recipient`: no address passes its e-mail check, or, with `backstage-notifications`, no catalog user matches) is
 journalled `UNREACHABLE`, not as a shadow-mode skip: the `purge` summary counts it in `unreachable`, a reminder or an
-idle warning is tried again at the next run, the licence removal keeps its schedule, and the administrators are
-alerted by an audit row `notification.unreachable` (and a warning in the logs) once per recipient and notice until
-one gets through. Fix the user's e-mail or catalog entry. With a gcp-core older than that reason, such a notice stays
+idle warning is tried again at the next run, a licence confirmation is not marked sent and is tried again at the
+next `buffer-retry` pass (`emailsResent` counts it once it gets through), the licence removal keeps its schedule, and
+the administrators are alerted by an audit row `notification.unreachable` (and a warning in the logs) once per
+recipient and notice until one gets through (an alert whose audit row could not be stored is raised again at the next
+attempt). Fix the user's e-mail or catalog entry. With a gcp-core older than that reason, such a notice stays
 journalled `SHADOW_SKIPPED`.
 
 ## Phase 7. Report upstream

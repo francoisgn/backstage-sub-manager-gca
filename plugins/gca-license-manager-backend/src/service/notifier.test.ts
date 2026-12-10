@@ -138,7 +138,7 @@ describeWithDatabase('Notifier (PostgreSQL 16)', () => {
       expect((await journal())[0]).toMatchObject({
         status: 'UNREACHABLE',
         error:
-          'not delivered: no reachable recipient (notification provider smtp)',
+          'not delivered: no reachable recipient (notification provider smtp); administrators alerted',
       });
       expect(logger.warn).toHaveBeenCalledWith(
         expect.stringMatching(/expiryReminder.*no reachable recipient/),
@@ -195,6 +195,33 @@ describeWithDatabase('Notifier (PostgreSQL 16)', () => {
         expect(logger.warn).not.toHaveBeenCalled();
       },
     );
+
+    it('alerts at the next attempt when the first alert could not be audited', async () => {
+      const real = createDatabaseAuditLog({
+        knex: db.knex,
+        table: 'gca_audit_log',
+      });
+      let down = true;
+      const n = new Notifier({
+        knex: db.knex,
+        send: skippedBy('no-recipient'),
+        logger: mockServices.logger.mock(),
+        shadowMode: false,
+        events: allOn,
+        links: { userGuide: '' },
+        audit: {
+          append: async e =>
+            down ? Promise.reject(new Error('db down')) : real.append(e),
+        },
+      });
+      const v = { email: 'a@example.com', at };
+      await n.notify('expiryReminder', v);
+      expect(await alerts()).toHaveLength(0);
+      down = false;
+      await n.notify('expiryReminder', v);
+      await n.notify('expiryReminder', v);
+      expect(await alerts()).toHaveLength(1);
+    });
 
     it('still journals UNREACHABLE when the alert cannot be audited, and does not throw', async () => {
       const logger = mockServices.logger.mock();
